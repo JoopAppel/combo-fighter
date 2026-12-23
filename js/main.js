@@ -27,7 +27,7 @@ const GLOVE_COLORS = ['#c92a2a', '#2467c4', '#1c1f26', '#e09a26', '#218c54', '#e
 const SHORTS_COLORS = ['#1d222b', '#8c1d1d', '#1c407a', '#2e593e', '#d6d9e0', '#b8761c'];
 
 const FIGHTER_PRESETS = {
-  balanced: { avatarId: 'kickboxer_m', gender: 'male', heightCm: 180, weightClass: 'welterweight', hairStyle: 'short', hairColor: '#241811', skinTone: '#e4b38f' },
+  balanced: { avatarId: 'muaythai_m', gender: 'male', heightCm: 180, weightClass: 'welterweight', hairStyle: 'short', hairColor: '#241811', skinTone: '#e4b38f', shortsColor: '#8c1d1d' },
   heavy: { avatarId: 'boxer_m', gender: 'male', heightCm: 196, weightClass: 'heavyweight', hairStyle: 'buzz', hairColor: '#191412', skinTone: '#c98e64' },
   light: { avatarId: 'kickboxer_m', gender: 'male', heightCm: 168, weightClass: 'featherweight', hairStyle: 'spiky', hairColor: '#3d281a', skinTone: '#e4b38f' },
   female: { avatarId: 'fighter_w', gender: 'female', heightCm: 170, weightClass: 'featherweight', hairStyle: 'ponytail', hairColor: '#7a4b25', skinTone: '#f5d0b5' }
@@ -159,7 +159,7 @@ const vfx = new VfxManager(scene);
 
 const attacker = new FighterRig({
   name: 'Rico',
-  avatarId: 'kickboxer_m',
+  avatarId: 'muaythai_m',
   gender: 'male',
   heightCm: 184,
   weightClass: 'middleweight',
@@ -168,7 +168,7 @@ const attacker = new FighterRig({
   hairColor: '#3d281a',
   skinTone: '#e4b38f',
   gloveColor: '#c92a2a',
-  shortsColor: '#1d222b'
+  shortsColor: '#8c1d1d'
 });
 
 const defender = new FighterRig({

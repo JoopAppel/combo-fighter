@@ -41,7 +41,7 @@ export class FighterRig {
   constructor(config) {
     this.config = {
       name: 'Fighter',
-      avatarId: 'kickboxer_m',
+      avatarId: 'muaythai_m',
       gender: 'male',
       heightCm: 180,
       weightClass: 'welterweight',
@@ -50,7 +50,7 @@ export class FighterRig {
       hairColor: '#241811',
       skinTone: '#d9a482',
       gloveColor: '#c92a2a',
-      shortsColor: '#1d222b',
+      shortsColor: '#8c1d1d',
       ...config
     };
 
@@ -79,11 +79,17 @@ export class FighterRig {
     const prevAvatar = this.config.avatarId;
     this.config = { ...this.config, ...partial };
 
-    // Fast path: if only gloveColor changed on an already-loaded realistic avatar, recolor instantly!
+    // Fast path: if only gloveColor or shortsColor changed on an already-loaded realistic avatar, recolor instantly!
     const keys = Object.keys(partial);
-    if (this.skinnedAvatar && keys.length === 1 && keys[0] === 'gloveColor') {
-      this.skinnedAvatar.setGloveColor(partial.gloveColor);
-      return;
+    if (this.skinnedAvatar && keys.length === 1) {
+      if (keys[0] === 'gloveColor') {
+        this.skinnedAvatar.setGloveColor(partial.gloveColor);
+        return;
+      }
+      if (keys[0] === 'shortsColor') {
+        this.skinnedAvatar.setShortsColor(partial.shortsColor);
+        return;
+      }
     }
 
     this.build(prevAvatar === this.config.avatarId && this.skinnedAvatar ? this.skinnedAvatar : null);
@@ -137,7 +143,7 @@ export class FighterRig {
     }
 
     try {
-      const inst = await createSkinnedAvatar(avatarId, this.config.gloveColor);
+      const inst = await createSkinnedAvatar(avatarId, this.config.gloveColor, this.config.shortsColor);
       if (token !== this._avatarLoadToken || !inst) return;
 
       if (this.skinnedAvatar && this.skinnedAvatar.wrapper.parent) {
@@ -536,6 +542,7 @@ export class FighterRig {
       this.root.add(reusedAvatar.wrapper);
       this.setProceduralMeshesVisible(false);
       reusedAvatar.setGloveColor(cfg.gloveColor);
+      reusedAvatar.setShortsColor(cfg.shortsColor);
     } else if (cfg.avatarId && cfg.avatarId !== 'procedural') {
       this.loadAvatarMesh(cfg.avatarId);
     }

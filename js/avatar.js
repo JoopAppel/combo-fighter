@@ -15,6 +15,17 @@ import { getLeatherTextures, getWrapTexture } from './textures.js';
 
 export const AVATAR_CATALOG = [
   {
+    id: 'muaythai_m',
+    nl: 'Realistisch: Muay Thai Vechter (Man)',
+    en: 'Realistic: Muay Thai Fighter (Male)',
+    defaultGender: 'male',
+    nativeHeightCm: 180,
+    hasHairOpacity: false,
+    glbBase: 'kickboxer_m',
+    normalBase: 'kickboxer_m',
+    isMuayThai: true
+  },
+  {
     id: 'kickboxer_m',
     nl: 'Realistisch: Kickbokser (Man)',
     en: 'Realistic: Kickboxer (Male)',
@@ -68,17 +79,20 @@ async function loadAvatarAsset(avatarId) {
   const meta = AVATAR_CATALOG.find((a) => a.id === avatarId);
   if (!meta || avatarId === 'procedural') return null;
 
-  const base = `./art/fighters/${avatarId}`;
+  const colorBase = `./art/fighters/${avatarId}`;
+  const glbBase = `./art/fighters/${meta.glbBase || avatarId}`;
+  const normBase = `./art/fighters/${meta.normalBase || avatarId}`;
+
   const p = (async () => {
     const tasks = [
-      gltfLoader.loadAsync(`${base}.glb`),
-      loadWebpTex(`${base}_body.webp`, true),
-      loadWebpTex(`${base}_body_n.webp`, false),
-      loadWebpTex(`${base}_head.webp`, true),
-      loadWebpTex(`${base}_head_n.webp`, false)
+      gltfLoader.loadAsync(`${glbBase}.glb`),
+      loadWebpTex(`${colorBase}_body.webp`, true),
+      loadWebpTex(`${normBase}_body_n.webp`, false),
+      loadWebpTex(`${colorBase}_head.webp`, true),
+      loadWebpTex(`${normBase}_head_n.webp`, false)
     ];
     if (meta.hasHairOpacity) {
-      tasks.push(loadWebpTex(`${base}_hair.webp`, true));
+      tasks.push(loadWebpTex(`${colorBase}_hair.webp`, true));
     }
 
     const [gltf, bodyMap, bodyNorm, headMap, headNorm, hairMap] = await Promise.all(tasks);
@@ -95,18 +109,220 @@ const _vA = new THREE.Vector3();
 const _vB = new THREE.Vector3();
 const _vC = new THREE.Vector3();
 const _vD = new THREE.Vector3();
+const _vUp = new THREE.Vector3(0, 1, 0);
 const _qA = new THREE.Quaternion();
 const _qB = new THREE.Quaternion();
 const _qC = new THREE.Quaternion();
 const _qId = new THREE.Quaternion();
 const _mInv = new THREE.Matrix4();
 
+// Cached procedural Muay Thai satin & waistband textures (keyed by hex color)
+const _mtTexCache = new Map();
+
+function getMuayThaiTextures(hexColor) {
+  const key = (hexColor || '#9e1920').toLowerCase();
+  if (_mtTexCache.has(key)) return _mtTexCache.get(key);
+
+  const base = new THREE.Color(key);
+  // If user selected very dark charcoal/black, keep rich obsidian satin; otherwise vibrant Thai satin!
+  const lum = 0.299 * base.r + 0.587 * base.g + 0.114 * base.b;
+  const isLight = lum > 0.62;
+  const darkHex = `#${base.clone().multiplyScalar(0.52).getHexString()}`;
+  const midHex = `#${base.getHexString()}`;
+  const hiHex = `#${base.clone().lerp(new THREE.Color(0xffffff), 0.24).getHexString()}`;
+  const goldHex = '#e8b938';
+  const goldHiHex = '#ffdf78';
+  const accentHex = isLight ? '#b01e24' : '#11141c';
+
+  // --- 1. Flared Muay Thai Short Leg Satin Texture (512x512) ---
+  // Cylinder UV wraps u=0..1 around the leg; v=0 is bottom hem (follows the V-slit!), v=1 is top waist
+  const legCanvas = document.createElement('canvas');
+  legCanvas.width = 512;
+  legCanvas.height = 512;
+  const ctx = legCanvas.getContext('2d');
+
+  // Rich glossy satin gradient with vertical silk sheen bands
+  const bgGrad = ctx.createLinearGradient(0, 0, 512, 0);
+  bgGrad.addColorStop(0.0, darkHex);
+  bgGrad.addColorStop(0.22, midHex);
+  bgGrad.addColorStop(0.35, hiHex);
+  bgGrad.addColorStop(0.50, midHex);
+  bgGrad.addColorStop(0.72, darkHex);
+  bgGrad.addColorStop(0.86, hiHex);
+  bgGrad.addColorStop(1.0, darkHex);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle vertical satin weave & soft fold shading
+  for (let x = 0; x < 512; x += 2) {
+    const a = 0.035 + 0.03 * Math.sin(x * 0.25);
+    ctx.fillStyle = x % 4 === 0 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a * 0.9})`;
+    ctx.fillRect(x, 0, 1, 512);
+  }
+
+  // Traditional contrasting Thai side-panel stripes (placed around u=0.25 & u=0.75 = outer/inner sides)
+  for (const cx of [128, 384]) {
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(cx - 34, 0, 68, 512);
+    // Double gold piping bordering the side panel
+    ctx.fillStyle = goldHex;
+    ctx.fillRect(cx - 38, 0, 5, 512);
+    ctx.fillRect(cx + 33, 0, 5, 512);
+    // Stylized Thai Kanok flame / diamond motif down the side stripe
+    ctx.strokeStyle = goldHiHex;
+    ctx.lineWidth = 3;
+    for (let y = 36; y < 410; y += 54) {
+      ctx.beginPath();
+      ctx.moveTo(cx, y - 16);
+      ctx.lineTo(cx + 16, y);
+      ctx.lineTo(cx, y + 18);
+      ctx.lineTo(cx - 16, y);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fillStyle = goldHex;
+      ctx.beginPath();
+      ctx.arc(cx, y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Embroidered golden Muay Thai hem border (bottom of canvas = bottom hem & curves smoothly up the V-slit!)
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 444, 512, 68);
+  ctx.fillStyle = goldHex;
+  ctx.fillRect(0, 440, 512, 8);
+  ctx.fillStyle = goldHiHex;
+  ctx.fillRect(0, 456, 512, 12);
+  ctx.fillStyle = goldHex;
+  ctx.fillRect(0, 494, 512, 18);
+
+  const legTex = new THREE.CanvasTexture(legCanvas);
+  legTex.colorSpace = THREE.SRGBColorSpace;
+  legTex.wrapS = THREE.RepeatWrapping;
+  legTex.anisotropy = 4;
+
+  // --- 2. Ribbed Elastic Muay Thai Waistband + Front Thai Script Patch (512x256) ---
+  // Note: Three.js CylinderGeometry places u=0.5 at +Z (exact front of the pelvis!)
+  const wbCanvas = document.createElement('canvas');
+  wbCanvas.width = 512;
+  wbCanvas.height = 256;
+  const wctx = wbCanvas.getContext('2d');
+
+  wctx.fillStyle = accentHex;
+  wctx.fillRect(0, 0, 512, 256);
+
+  // 7 horizontal stitched elastic waistband ribs (signature Muay Thai wide waistband!)
+  for (let i = 0; i < 7; i++) {
+    const ry = i * (256 / 7);
+    const rh = 256 / 7;
+    const g = wctx.createLinearGradient(0, ry, 0, ry + rh);
+    g.addColorStop(0.0, 'rgba(0,0,0,0.45)');
+    g.addColorStop(0.35, midHex);
+    g.addColorStop(0.55, hiHex);
+    g.addColorStop(1.0, 'rgba(0,0,0,0.48)');
+    wctx.fillStyle = g;
+    wctx.fillRect(0, ry + 2, 512, rh - 4);
+  }
+  // Vertical elastic gathering crinkles
+  for (let x = 0; x < 512; x += 6) {
+    wctx.fillStyle = x % 12 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.16)';
+    wctx.fillRect(x, 0, 2, 256);
+  }
+  // Top & bottom gold waistband trim lines
+  wctx.fillStyle = goldHex;
+  wctx.fillRect(0, 0, 512, 10);
+  wctx.fillRect(0, 244, 512, 12);
+
+  // Iconic centered front Muay Thai woven patch at u = 0.5 (x = 256)
+  const px = 256 - 72;
+  const py = 36;
+  const pw = 144;
+  const ph = 184;
+  wctx.fillStyle = '#141720';
+  wctx.fillRect(px, py, pw, ph);
+  wctx.strokeStyle = goldHiHex;
+  wctx.lineWidth = 6;
+  wctx.strokeRect(px + 4, py + 4, pw - 8, ph - 8);
+  wctx.strokeStyle = '#c92a2a';
+  wctx.lineWidth = 3;
+  wctx.strokeRect(px + 12, py + 12, pw - 24, ph - 24);
+
+  // Golden embroidered lettering on the front patch
+  wctx.fillStyle = goldHiHex;
+  wctx.textAlign = 'center';
+  wctx.textBaseline = 'middle';
+  wctx.font = 'bold 34px Georgia, serif';
+  wctx.fillText('มวยไทย', 256, 98);
+  wctx.fillStyle = '#ffffff';
+  wctx.font = 'bold 21px sans-serif';
+  wctx.fillText('MUAY THAI', 256, 146);
+  wctx.fillStyle = goldHex;
+  wctx.font = 'bold 14px sans-serif';
+  wctx.fillText('★ LUMPINEE ★', 256, 182);
+
+  const wbTex = new THREE.CanvasTexture(wbCanvas);
+  wbTex.colorSpace = THREE.SRGBColorSpace;
+  wbTex.wrapS = THREE.RepeatWrapping;
+  wbTex.anisotropy = 4;
+
+  const pack = { legTex, wbTex, baseColor: base, accentHex, goldHex };
+  _mtTexCache.set(key, pack);
+  return pack;
+}
+
 /**
- * Wraps a cloned Rocketbox SkinnedMesh instance + mounted PBR boxing gloves
+ * Builds a flared Muay Thai short leg mesh with an authentic curved outer V side-slit
+ * and soft satin drapery folds along the hem.
+ */
+function buildMuayThaiLegGeometry(sideKey) {
+  const rTop = 0.106;
+  const rBot = 0.138;
+  const height = 0.245;
+  const geo = new THREE.CylinderGeometry(rTop, rBot, height, 36, 10, true);
+  // Shift so y=0 is at hip joint and leg extends down to y = -0.225 (slight +0.02 overlap at top)
+  geo.translate(0, -height / 2 + 0.02, 0);
+
+  const pos = geo.attributes.position;
+  const outerSign = sideKey === 'L' ? 1 : -1;
+  const yBot = -height + 0.02;
+  const yTop = 0.02;
+
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+
+    const v = THREE.MathUtils.clamp((y - yBot) / (yTop - yBot), 0, 1);
+    const rad = Math.hypot(x, z) || 1e-4;
+    const angle = Math.atan2(x, z);
+
+    // Subtle satin fold ripples near the flared hem
+    const pleat = 1.0 + 0.032 * (1 - v) * Math.sin(angle * 7 + (sideKey === 'L' ? 0 : 1.7));
+    x *= pleat;
+    z *= pleat;
+
+    // Iconic outer Muay Thai curved V side-slit (lifts hem cleanly on outer thigh!)
+    const cosOuter = (x * outerSign) / (Math.hypot(x, z) || 1e-4);
+    if (cosOuter > 0.50) {
+      const slitT = (cosOuter - 0.50) / 0.50;
+      const slitLift = 0.072 * Math.pow(slitT, 1.45) * Math.pow(1 - v, 1.3);
+      y += slitLift;
+      // Flare slightly outward right above the slit for authentic Thai fight-short drape
+      x += outerSign * 0.010 * slitT * (1 - v);
+    }
+
+    pos.setXYZ(i, x, y, z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Wraps a cloned Rocketbox SkinnedMesh instance + mounted PBR boxing gloves (+ optional 3D Muay Thai gear)
  * and exposes `syncFromRig(rig)` to drive all real human bones every frame.
  */
 export class SkinnedAvatarInstance {
-  constructor(asset, gloveColorHex) {
+  constructor(asset, gloveColorHex, shortsColorHex = '#8c1d1d') {
     this.meta = asset.meta;
     this.wrapper = new THREE.Group();
     this.modelRoot = SkeletonUtils.clone(asset.gltf.scene);
@@ -121,11 +337,17 @@ export class SkinnedAvatarInstance {
     this.gloves = { L: null, R: null };
     this.gloveMat = null;
     this.glovePalmMat = null;
+    this.mtShortsLegMat = null;
+    this.mtWaistMat = null;
+    this.mtAnkletMat = null;
 
     this.setupMaterials(asset);
     this.indexBonesAndCaptureBindPose();
     this.curlFingersForGloves();
     this.mountBoxingGloves(gloveColorHex);
+    if (this.meta.isMuayThai) {
+      this.mountMuayThaiGear(shortsColorHex);
+    }
   }
 
   setupMaterials(asset) {
@@ -205,12 +427,15 @@ export class SkinnedAvatarInstance {
       }
     }
 
-    // Measure native height from lowest toe to top of head (head joint + ~18cm)
+    // Measure native height & exact bind-pose ankle/toe sole offsets directly from the GLB skeleton!
     const headPos = this.bindRootPos['Bip01 Head'];
+    const footL = this.bindRootPos['Bip01 L Foot'];
     const toeL = this.bindRootPos['Bip01 L Toe0'];
     const footMinY = toeL ? toeL.y : 0;
     this.nativeHeightM = headPos ? (headPos.y + 0.18 - footMinY) : (this.meta.nativeHeightCm / 100);
     this.nativePelvisY = this.bindRootPos['Bip01 Pelvis']?.y || 0.90;
+    this.ankleSoleOffset = footL ? Math.max(0.088, footL.y) : 0.102;
+    this.toeSoleOffset = toeL ? Math.max(0.012, toeL.y + 0.006) : 0.014;
 
     // Save rest local quaternions for resetting before each frame's retarget pass
     this.restLocalQuat = {};
@@ -341,6 +566,193 @@ export class SkinnedAvatarInstance {
   }
 
   /**
+   * Mounts authentic 3D Wide-Cut Satin Muay Thai Shorts (ribbed elastic waistband + Thai script patch,
+   * flared V-slit satin legs with gold piping), cotton Muay Thai ankle guards, and Pra Jiad bicep bands!
+   */
+  mountMuayThaiGear(shortsColorHex) {
+    const pel = this.bones['Bip01 Pelvis'];
+    const thL = this.bones['Bip01 L Thigh'];
+    const thR = this.bones['Bip01 R Thigh'];
+    const caL = this.bones['Bip01 L Calf'];
+    const caR = this.bones['Bip01 R Calf'];
+    const upL = this.bones['Bip01 L UpperArm'];
+    const upR = this.bones['Bip01 R UpperArm'];
+    if (!pel || !thL || !thR) return;
+
+    const mtPack = getMuayThaiTextures(shortsColorHex);
+    const wrapTex = getWrapTexture();
+
+    this.mtShortsLegMat = new THREE.MeshStandardMaterial({
+      map: mtPack.legTex,
+      roughness: 0.34,
+      metalness: 0.16,
+      envMapIntensity: 1.05,
+      side: THREE.DoubleSide
+    });
+    this.mtWaistMat = new THREE.MeshStandardMaterial({
+      map: mtPack.wbTex,
+      roughness: 0.42,
+      metalness: 0.12,
+      envMapIntensity: 0.9
+    });
+    const hipSatinMat = new THREE.MeshStandardMaterial({
+      color: mtPack.baseColor.clone(),
+      roughness: 0.36,
+      metalness: 0.14,
+      envMapIntensity: 0.95,
+      side: THREE.DoubleSide
+    });
+    this.mtHipMat = hipSatinMat;
+
+    const goldTrimMat = new THREE.MeshStandardMaterial({
+      color: 0xf2c544,
+      roughness: 0.28,
+      metalness: 0.58,
+      envMapIntensity: 1.2
+    });
+    this.mtAnkletMat = new THREE.MeshStandardMaterial({
+      map: wrapTex,
+      color: mtPack.baseColor.clone().lerp(new THREE.Color(0x181c24), 0.25),
+      roughness: 0.82,
+      metalness: 0.04,
+      side: THREE.DoubleSide
+    });
+
+    // --- 1. Wide Ribbed Elastic Waistband + Satin Pelvis Shell on Bip01_Pelvis ---
+    // Measured Bip01_Pelvis axes: +X = UP, +Y = FRONT, +Z = LEFT
+    // Build right-handed basis where local +X = LEFT, +Y = UP, +Z = FRONT!
+    const pelBasis = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(0, 0, 1),
+      new THREE.Vector3(1, 0, 0),
+      new THREE.Vector3(0, 1, 0)
+    );
+    const pelRoot = new THREE.Group();
+    pelRoot.scale.setScalar(100);
+    pelRoot.quaternion.setFromRotationMatrix(pelBasis);
+
+    // Wide ribbed Muay Thai waistband (9.4cm tall, sits from y=+0.028 to +0.122)
+    // CylinderGeometry puts u=0.5 at -Z, so rotate Y by PI to place the Thai script patch on exact front (+Z)!
+    const wbGeo = new THREE.CylinderGeometry(0.175, 0.184, 0.094, 36, 1, true);
+    const wbMesh = new THREE.Mesh(wbGeo, this.mtWaistMat);
+    wbMesh.rotation.y = Math.PI;
+    wbMesh.scale.set(1.0, 1.0, 0.72);
+    wbMesh.position.set(0, 0.075, 0.015);
+    wbMesh.castShadow = true;
+    wbMesh.receiveShadow = true;
+    pelRoot.add(wbMesh);
+
+    // Satin upper hip/pelvis skirt seamlessly bridging waistband -> flared legs
+    const skirtGeo = new THREE.CylinderGeometry(0.182, 0.202, 0.118, 32, 1, false);
+    const skirtMesh = new THREE.Mesh(skirtGeo, hipSatinMat);
+    skirtMesh.scale.set(1.0, 1.0, 0.70);
+    skirtMesh.position.set(0, -0.022, 0.015);
+    skirtMesh.castShadow = true;
+    skirtMesh.receiveShadow = true;
+    pelRoot.add(skirtMesh);
+
+    // Small golden waist-cord drawstring knot at front center
+    const knot = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0045, 8, 16), goldTrimMat);
+    knot.position.set(0, 0.030, 0.145);
+    pelRoot.add(knot);
+
+    pel.add(pelRoot);
+
+    // --- 2. Flared Wide-Cut Muay Thai Short Legs with Outer V Side-Slit on L/R Thigh ---
+    // Measured Bip01_Thigh axes: +X = DOWN along femur, +Y = FRONT, -Z = LEFT
+    const legBasis = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(0, 0, -1),
+      new THREE.Vector3(-1, 0, 0),
+      new THREE.Vector3(0, 1, 0)
+    );
+    for (const [sideKey, thighBone] of [['L', thL], ['R', thR]]) {
+      const legRoot = new THREE.Group();
+      legRoot.scale.setScalar(100);
+      legRoot.quaternion.setFromRotationMatrix(legBasis);
+
+      const legGeo = buildMuayThaiLegGeometry(sideKey);
+      const legMesh = new THREE.Mesh(legGeo, this.mtShortsLegMat);
+      // Slight elliptical match to real thigh cross-section & gentle outward stance offset
+      legMesh.scale.set(1.04, 1.0, 1.08);
+      legMesh.position.set(sideKey === 'L' ? 0.008 : -0.008, 0.010, 0.014);
+      legMesh.castShadow = true;
+      legMesh.receiveShadow = true;
+      legRoot.add(legMesh);
+
+      thighBone.add(legRoot);
+    }
+
+    // --- 3. Traditional Cotton Muay Thai Ankle Guards (Anklets) on L/R Calf ---
+    for (const calfBone of [caL, caR]) {
+      if (!calfBone) continue;
+      const ankRoot = new THREE.Group();
+      ankRoot.scale.setScalar(100);
+      ankRoot.quaternion.setFromRotationMatrix(legBasis);
+
+      // Sleeve covering lower shin down onto upper ankle (y = -0.255 to -0.390)
+      const sleeve = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.056, 0.048, 0.135, 22, 1, true),
+        this.mtAnkletMat
+      );
+      sleeve.scale.set(0.88, 1.0, 1.08);
+      sleeve.position.set(0, -0.322, -0.008);
+      sleeve.castShadow = true;
+      ankRoot.add(sleeve);
+
+      // Gold top & bottom elastic cuff trim rings on ankle guard
+      const topTrim = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.0035, 8, 22), goldTrimMat);
+      topTrim.rotation.x = Math.PI / 2;
+      topTrim.scale.set(0.88, 1.08, 1.0);
+      topTrim.position.set(0, -0.257, -0.008);
+      ankRoot.add(topTrim);
+
+      const botTrim = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.0035, 8, 22), goldTrimMat);
+      botTrim.rotation.x = Math.PI / 2;
+      botTrim.scale.set(0.88, 1.08, 1.0);
+      botTrim.position.set(0, -0.388, -0.008);
+      ankRoot.add(botTrim);
+
+      calfBone.add(ankRoot);
+    }
+
+    // --- 4. Woven Pra Jiad Traditional Thai Bicep Armbands on L/R UpperArm ---
+    const cordRedMat = new THREE.MeshStandardMaterial({ color: 0xb81d24, roughness: 0.65, metalness: 0.1 });
+    for (const armBone of [upL, upR]) {
+      if (!armBone) continue;
+      const bandRoot = new THREE.Group();
+      bandRoot.scale.setScalar(100);
+      // In Bip01 UpperArm, +X runs from shoulder to elbow (bicep midpoint ~13cm along +X)
+      const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.008, 10, 24), goldTrimMat);
+      ring1.rotation.y = Math.PI / 2;
+      ring1.position.set(0.125, 0, 0);
+      bandRoot.add(ring1);
+
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.063, 0.0065, 10, 24), cordRedMat);
+      ring2.rotation.y = Math.PI / 2;
+      ring2.position.set(0.136, 0, 0);
+      bandRoot.add(ring2);
+
+      armBone.add(bandRoot);
+    }
+  }
+
+  setShortsColor(hex) {
+    if (!this.meta.isMuayThai || !this.mtShortsLegMat) return;
+    const mtPack = getMuayThaiTextures(hex);
+    this.mtShortsLegMat.map = mtPack.legTex;
+    this.mtShortsLegMat.needsUpdate = true;
+    if (this.mtWaistMat) {
+      this.mtWaistMat.map = mtPack.wbTex;
+      this.mtWaistMat.needsUpdate = true;
+    }
+    if (this.mtHipMat) {
+      this.mtHipMat.color.copy(mtPack.baseColor);
+    }
+    if (this.mtAnkletMat) {
+      this.mtAnkletMat.color.copy(mtPack.baseColor).lerp(new THREE.Color(0x181c24), 0.25);
+    }
+  }
+
+  /**
    * Helper: sets a bone's orientation in `this.wrapper` local space (exact Checkers `zetQ` pattern).
    */
   setBoneRootQuat(bone, targetRootQ) {
@@ -404,7 +816,6 @@ export class SkinnedAvatarInstance {
     }
 
     // 3. Pelvis rotation
-
     const pelvisQ = rj.pelvis.quaternion.clone();
     this.setBoneRootQuat(b['Bip01 Pelvis'], pelvisQ.clone().multiply(this.bindRootQuat['Bip01 Pelvis']));
 
@@ -438,6 +849,7 @@ export class SkinnedAvatarInstance {
     // Helper: read exact direction vector between two procedural joints inside rig.root local space
     rig.root.updateMatrixWorld(true);
     const invRigRoot = new THREE.Matrix4().copy(rig.root.matrixWorld).invert();
+    const rigRootQInv = rig.root.getWorldQuaternion(new THREE.Quaternion()).invert();
     const getRigDir = (objA, objB) => {
       const a = objA.getWorldPosition(new THREE.Vector3()).applyMatrix4(invRigRoot);
       const bPt = objB.getWorldPosition(new THREE.Vector3()).applyMatrix4(invRigRoot);
@@ -473,32 +885,48 @@ export class SkinnedAvatarInstance {
       const bTh = b[`Bip01 ${side} Thigh`];
       const bCa = b[`Bip01 ${side} Calf`];
       const bFo = b[`Bip01 ${side} Foot`];
-      const bTo = b[`Bip01 ${side} Toe0`];
+      const footBindQ = this.bindRootQuat[`Bip01 ${side} Foot`];
 
       if (hi && kn && fo && bTh && bCa && bFo) {
         const thighDir = getRigDir(hi, kn);
         const shinDir = getRigDir(kn, fo);
         this.aimBoneToDirection(bTh, bCa, thighDir);
         this.aimBoneToDirection(bCa, bFo, shinDir);
-        // Orient foot naturally from our procedural foot joint (flat on floor when planted, pointed when kicking!)
-        if (bTo) {
-          const rigRootQInv = rig.root.getWorldQuaternion(_qA).invert();
+
+        // Preserve natural bind-pose ankle geometry (-35.7° Foot->Toe slope!) so soles sit 100% FLAT
+        // on the floor with ZERO upward toe tilt or ankle twist; blend to full kick orientation when airborne!
+        if (footBindQ) {
           const rigFootRootQ = rigRootQInv.clone().multiply(fo.getWorldQuaternion(_qB));
-          const footFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(rigFootRootQ).normalize();
-          this.aimBoneToDirection(bFo, bTo, footFwd);
+          const footPosRoot = fo.getWorldPosition(_vA).applyMatrix4(invRigRoot);
+
+          // Horizontal yaw of the procedural foot (projected onto XZ floor plane)
+          const footFwdXZ = _vB.set(0, 0, 1).applyQuaternion(rigFootRootQ);
+          footFwdXZ.y = 0;
+          if (footFwdXZ.lengthSq() < 1e-4) {
+            footFwdXZ.set(0, 0, 1).applyQuaternion(pelvisQ);
+            footFwdXZ.y = 0;
+          }
+          footFwdXZ.normalize();
+          const footYaw = Math.atan2(footFwdXZ.x, footFwdXZ.z);
+          const flatFootQ = _qC.setFromAxisAngle(_vUp, footYaw);
+
+          const airBlend = THREE.MathUtils.clamp((footPosRoot.y - 0.16) / 0.14, 0, 1);
+          const targetFootDeltaQ = flatFootQ.clone().slerp(rigFootRootQ, airBlend);
+          this.setBoneRootQuat(bFo, targetFootDeltaQ.multiply(footBindQ));
         }
       }
     }
 
-    // 8. Exact Y = 0 Floor Grounding for the real Rocketbox feet!
+    // 8. Exact Y = 0 Floor Grounding using each GLB's own measured bind-pose ankle & toe sole heights!
     this.wrapper.updateMatrixWorld(true);
     let minFootY = Infinity;
     for (const fName of ['Bip01 L Foot', 'Bip01 L Toe0', 'Bip01 R Foot', 'Bip01 R Toe0']) {
       const fb = b[fName];
       if (!fb) continue;
       fb.getWorldPosition(_vA);
-      // Toe bone sits ~1.5cm above sole; foot ankle bone sits ~7cm above heel sole
-      const soleOffset = fName.includes('Toe') ? 0.015 * hScale : 0.072 * hScale;
+      const soleOffset = fName.includes('Toe')
+        ? this.toeSoleOffset * hScale
+        : this.ankleSoleOffset * hScale;
       const soleY = _vA.y - soleOffset;
       if (soleY < minFootY) minFootY = soleY;
     }
@@ -509,8 +937,8 @@ export class SkinnedAvatarInstance {
   }
 }
 
-export async function createSkinnedAvatar(avatarId, gloveColorHex) {
+export async function createSkinnedAvatar(avatarId, gloveColorHex, shortsColorHex = '#8c1d1d') {
   const asset = await loadAvatarAsset(avatarId);
   if (!asset) return null;
-  return new SkinnedAvatarInstance(asset, gloveColorHex);
+  return new SkinnedAvatarInstance(asset, gloveColorHex, shortsColorHex);
 }
