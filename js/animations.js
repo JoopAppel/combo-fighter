@@ -36,8 +36,8 @@ export const STRIKE_META = {
   cross: { isKick: false, useArmIK: true, poleHint: 'straight', allowAirborne: false },
   overhand_right: { isKick: false, useArmIK: true, poleHint: 'overhand', allowAirborne: false },
   lead_hook: { isKick: false, useArmIK: true, poleHint: 'hook', allowAirborne: false },
-  liver_hook: { isKick: false, useArmIK: true, poleHint: 'hook', allowAirborne: false },
-  rear_body_hook: { isKick: false, useArmIK: true, poleHint: 'hook', allowAirborne: false },
+  liver_hook: { isKick: false, useArmIK: true, poleHint: 'body_hook', allowAirborne: false },
+  rear_body_hook: { isKick: false, useArmIK: true, poleHint: 'body_hook', allowAirborne: false },
   rear_uppercut: { isKick: false, useArmIK: true, poleHint: 'uppercut', allowAirborne: false },
   gazelle_hook: { isKick: false, useArmIK: true, poleHint: 'hook', allowAirborne: true },
   slip_left: { isKick: false, useArmIK: false, poleHint: 'straight', allowAirborne: false },
@@ -55,209 +55,216 @@ const STRIKE_POSES = {
   jab: {
     windup: {
       pelvisPos: [0, -0.06, 0.04],
-      pelvisRot: [0.05, -0.46, 0],
-      spineRot: [0.09, -0.14, 0.02],
-      headRot: [0.08, 0.50, 0],
+      pelvisRot: [0.05, -0.40, 0],
+      spineRot: [0.09, -0.10, 0.02],
+      headRot: [0.08, 0.46, 0],
       leadShoulder: [-0.98, -0.20, 0.10],
       leadElbow: [-1.58, 0.14, 0.18]
     },
     peak: {
-      pelvisPos: [0.01, -0.06, 0.20],
-      pelvisRot: [0.06, -0.58, 0],
-      spineRot: [0.10, -0.28, 0.04],
-      headRot: [0.08, 0.72, 0],
+      pelvisPos: [0.02, -0.07, 0.23],
+      pelvisRot: [0.07, -0.76, 0.03], // crisp hip snap driving the jab!
+      spineRot: [0.11, -0.34, 0.05],
+      headRot: [0.08, 0.94, 0],
       leadShoulder: [-1.55, -0.14, -0.04],
       leadElbow: [-0.10, 0.04, 0.02],
       rearShoulder: [-0.76, 0.34, -0.12],
       rearElbow: [-2.18, -0.28, -0.28],
-      leadHip: [-0.48, 0.18, 0.08],
-      leadKnee: [0.54, 0, 0],
-      rearHip: [0.34, -0.22, -0.10],
-      rearKnee: [0.24, 0, 0]
+      leadHip: [-0.50, 0.24, 0.08],
+      leadKnee: [0.56, 0, 0],
+      rearHip: [0.38, -0.28, -0.10],
+      rearKnee: [0.22, 0, 0],
+      rearFoot: [-0.62, 0.26, 0]
     }
   },
   body_jab: {
     windup: {
       pelvisPos: [0, -0.16, 0.06],
-      pelvisRot: [0.12, -0.46, 0],
-      spineRot: [0.20, -0.14, 0.02],
-      headRot: [-0.10, 0.50, 0],
+      pelvisRot: [0.12, -0.42, 0],
+      spineRot: [0.20, -0.12, 0.02],
+      headRot: [-0.10, 0.48, 0],
       leadHip: [-0.68, 0.18, 0.10],
       leadKnee: [0.90, 0, 0],
       rearHip: [0.18, -0.20, -0.12],
       rearKnee: [0.80, 0, 0]
     },
     peak: {
-      pelvisPos: [0.02, -0.22, 0.24],
-      pelvisRot: [0.16, -0.56, 0],
-      spineRot: [0.24, -0.26, 0.05],
-      headRot: [-0.18, 0.70, 0],
+      pelvisPos: [0.02, -0.22, 0.25],
+      pelvisRot: [0.16, -0.74, 0.03],
+      spineRot: [0.24, -0.32, 0.05],
+      headRot: [-0.18, 0.90, 0],
       leadShoulder: [-1.32, -0.16, -0.04],
       leadElbow: [-0.14, 0.05, 0],
       rearShoulder: [-0.78, 0.32, -0.14],
       rearElbow: [-2.15, -0.26, -0.24],
-      leadHip: [-0.82, 0.18, 0.10],
+      leadHip: [-0.82, 0.22, 0.10],
       leadKnee: [1.02, 0, 0],
-      rearHip: [0.30, -0.20, -0.12],
+      rearHip: [0.34, -0.26, -0.12],
       rearKnee: [0.74, 0, 0]
     }
   },
   cross: {
     windup: {
       pelvisPos: [0, -0.06, 0.03],
-      pelvisRot: [0.05, -0.56, 0],
-      spineRot: [0.08, -0.24, 0],
-      headRot: [0.08, 0.66, 0]
+      pelvisRot: [0.06, -0.64, -0.03], // deep hip coil before firing cross
+      spineRot: [0.08, -0.28, 0],
+      headRot: [0.08, 0.78, 0]
     },
     peak: {
-      pelvisPos: [-0.01, -0.07, 0.24],
-      pelvisRot: [0.08, 0.26, -0.04],
-      spineRot: [0.12, 0.54, -0.05],
-      headRot: [0.08, -0.68, 0],
+      pelvisPos: [-0.02, -0.08, 0.25],
+      pelvisRot: [0.10, 0.66, -0.06], // explosive ~75 deg hip drive & rear-heel pivot!
+      spineRot: [0.14, 0.56, -0.06],
+      headRot: [0.08, -1.06, 0],
       leadShoulder: [-0.76, -0.30, 0.16],
       leadElbow: [-2.16, 0.24, 0.28],
       rearShoulder: [-1.54, 0.16, 0.05],
       rearElbow: [-0.10, -0.05, 0],
-      leadHip: [-0.48, 0.12, 0.06],
-      leadKnee: [0.54, 0, 0],
-      rearHip: [0.32, 0.18, -0.10],
-      rearKnee: [0.36, 0, 0]
+      leadHip: [-0.52, -0.18, 0.06],
+      leadKnee: [0.58, 0, 0],
+      rearHip: [0.38, 0.44, -0.08],
+      rearKnee: [0.42, 0, 0],
+      rearFoot: [-0.72, 0.38, 0]
     }
   },
   overhand_right: {
     windup: {
       pelvisPos: [0.04, -0.14, 0.06],
-      pelvisRot: [0.10, -0.62, 0.06],
-      spineRot: [0.18, -0.28, 0.12],
-      headRot: [0.0, 0.72, 0],
+      pelvisRot: [0.10, -0.68, 0.06],
+      spineRot: [0.18, -0.30, 0.12],
+      headRot: [0.0, 0.80, 0],
       rearShoulder: [-0.95, 0.35, -0.65],
       rearElbow: [-1.75, -0.15, -0.35]
     },
     peak: {
-      pelvisPos: [0.08, -0.13, 0.26],
-      pelvisRot: [0.14, 0.36, 0.12],
+      pelvisPos: [0.08, -0.13, 0.27],
+      pelvisRot: [0.14, 0.68, 0.14], // full hip torque over the top
       spineRot: [0.22, 0.58, 0.20],
-      headRot: [-0.12, -0.78, -0.16],
+      headRot: [-0.12, -1.08, -0.16],
       leadShoulder: [-0.68, -0.32, 0.18],
       leadElbow: [-2.12, 0.22, 0.30],
       rearShoulder: [-1.80, 0.24, -0.36],
       rearElbow: [-0.74, -0.35, 0.28],
-      leadHip: [-0.62, 0.14, 0.08],
+      leadHip: [-0.62, -0.14, 0.08],
       leadKnee: [0.72, 0, 0],
-      rearHip: [0.34, 0.22, -0.12],
-      rearKnee: [0.44, 0, 0]
+      rearHip: [0.40, 0.46, -0.10],
+      rearKnee: [0.48, 0, 0],
+      rearFoot: [-0.74, 0.38, 0]
     }
   },
   lead_hook: {
     windup: {
-      pelvisPos: [0.02, -0.08, 0.10],
-      pelvisRot: [0.06, -0.12, 0.04],
-      spineRot: [0.10, 0.24, 0.05],
-      headRot: [0.08, -0.12, 0],
-      leadShoulder: [-1.12, -0.45, 0.78],
-      leadElbow: [-1.52, 0.35, 0.32]
+      pelvisPos: [0.04, -0.09, 0.10],
+      pelvisRot: [0.06, 0.16, 0.05], // strong hip pre-load onto lead leg!
+      spineRot: [0.10, 0.30, 0.05],
+      headRot: [0.08, -0.36, 0],
+      leadShoulder: [-0.24, -0.25, 1.38], // elbow already raised horizontally to shoulder height!
+      leadElbow: [-1.46, 0.0, 0.0]
     },
     peak: {
-      pelvisPos: [-0.02, -0.07, 0.22],
-      pelvisRot: [0.06, -0.78, -0.05],
-      spineRot: [0.10, -0.56, -0.07],
-      headRot: [0.08, 1.12, 0.06],
-      leadShoulder: [-1.36, 0.18, 0.72],
-      leadElbow: [-1.42, 0.45, 0.52],
+      pelvisPos: [-0.03, -0.07, 0.22],
+      pelvisRot: [0.06, -1.06, -0.06], // explosive hip whip driving the horizontal hook!
+      spineRot: [0.10, -0.58, -0.07],
+      headRot: [0.08, 1.38, 0.06],
+      leadShoulder: [-0.22, -0.32, 1.44], // upper arm horizontal (parallel to ring mat!)
+      leadElbow: [-1.54, 0.0, 0.0],       // forearm horizontal 90-deg hook arc!
       rearShoulder: [-0.78, 0.32, -0.15],
       rearElbow: [-2.18, -0.25, -0.28],
-      leadHip: [-0.44, -0.24, 0.08],
-      leadKnee: [0.52, 0, 0],
-      rearHip: [0.22, -0.26, -0.10],
+      leadHip: [-0.46, -0.44, 0.08],      // lead-foot pivot ("squish the bug")
+      leadKnee: [0.54, 0, 0],
+      leadFoot: [-0.26, -0.38, 0],
+      rearHip: [0.24, -0.32, -0.10],
       rearKnee: [0.36, 0, 0]
     }
   },
   liver_hook: {
     windup: {
-      pelvisPos: [0.06, -0.16, 0.12],
-      pelvisRot: [0.12, -0.06, 0.08],
-      spineRot: [0.20, 0.32, 0.12],
-      headRot: [-0.08, -0.24, -0.08],
-      leadShoulder: [-0.62, -0.35, 0.52],
-      leadElbow: [-1.58, 0.30, 0.25],
-      leadHip: [-0.64, 0.14, 0.10],
+      pelvisPos: [0.06, -0.17, 0.12],
+      pelvisRot: [0.12, 0.20, 0.08], // deep hip coil on lead side
+      spineRot: [0.20, 0.34, 0.12],
+      headRot: [-0.08, -0.42, -0.08],
+      leadShoulder: [-0.28, -0.20, 1.24], // horizontal elbow plane at rib height!
+      leadElbow: [-1.42, 0.0, 0.0],
+      leadHip: [-0.64, 0.18, 0.10],
       leadKnee: [0.82, 0, 0]
     },
     peak: {
       pelvisPos: [0.02, -0.16, 0.25],
-      pelvisRot: [0.12, -0.70, -0.08],
-      spineRot: [0.20, -0.54, -0.12],
-      headRot: [-0.10, 1.04, 0.10],
-      leadShoulder: [-0.94, 0.26, 0.38],
-      leadElbow: [-1.34, 0.48, 0.38],
+      pelvisRot: [0.12, -1.00, -0.08], // full hip rotation whipping into the liver!
+      spineRot: [0.20, -0.56, -0.12],
+      headRot: [-0.10, 1.30, 0.10],
+      leadShoulder: [-0.34, -0.22, 1.28], // elbow level with liver target (horizontal hook!)
+      leadElbow: [-1.48, 0.0, 0.0],
       rearShoulder: [-0.78, 0.32, -0.14],
       rearElbow: [-2.18, -0.24, -0.28],
-      leadHip: [-0.66, -0.22, 0.10],
+      leadHip: [-0.66, -0.42, 0.10],
       leadKnee: [0.80, 0, 0],
-      rearHip: [0.24, -0.22, -0.12],
+      leadFoot: [-0.28, -0.36, 0],
+      rearHip: [0.26, -0.30, -0.12],
       rearKnee: [0.54, 0, 0]
     }
   },
   rear_body_hook: {
     windup: {
-      pelvisPos: [-0.04, -0.16, 0.12],
-      pelvisRot: [0.12, -0.66, -0.08],
-      spineRot: [0.22, -0.34, -0.12],
-      headRot: [-0.10, 0.80, 0.08],
-      rearShoulder: [-0.60, 0.32, -0.54],
-      rearElbow: [-1.52, -0.28, -0.22],
+      pelvisPos: [-0.04, -0.17, 0.12],
+      pelvisRot: [0.12, -0.74, -0.08], // deep rear hip load
+      spineRot: [0.22, -0.36, -0.12],
+      headRot: [-0.10, 0.90, 0.08],
+      rearShoulder: [-0.28, 0.22, -1.24], // horizontal rear hook elbow!
+      rearElbow: [-1.42, 0.0, 0.0],
       leadHip: [-0.68, 0.16, 0.10],
       leadKnee: [0.84, 0, 0]
     },
     peak: {
       pelvisPos: [0.02, -0.15, 0.26],
-      pelvisRot: [0.12, 0.30, 0.08],
-      spineRot: [0.20, 0.54, 0.10],
-      headRot: [-0.10, -0.70, -0.10],
+      pelvisRot: [0.12, 0.64, 0.08], // explosive rear hip whip through the ribs!
+      spineRot: [0.20, 0.56, 0.10],
+      headRot: [-0.10, -1.04, -0.10],
       leadShoulder: [-0.78, -0.30, 0.18],
       leadElbow: [-2.16, 0.24, 0.28],
-      rearShoulder: [-0.96, -0.22, -0.44],
-      rearElbow: [-1.32, -0.46, -0.36],
-      leadHip: [-0.64, 0.14, 0.10],
+      rearShoulder: [-0.34, 0.24, -1.30], // horizontal rear body hook!
+      rearElbow: [-1.48, 0.0, 0.0],
+      leadHip: [-0.64, -0.12, 0.10],
       leadKnee: [0.78, 0, 0],
-      rearHip: [0.32, 0.22, -0.10],
-      rearKnee: [0.50, 0, 0]
+      rearHip: [0.38, 0.44, -0.08],
+      rearKnee: [0.52, 0, 0],
+      rearFoot: [-0.70, 0.36, 0]
     }
   },
   rear_uppercut: {
     windup: {
-      pelvisPos: [-0.03, -0.16, 0.14],
-      pelvisRot: [0.12, -0.58, -0.10],
-      spineRot: [0.22, -0.26, -0.14],
-      headRot: [-0.10, 0.72, 0.12],
+      pelvisPos: [-0.03, -0.18, 0.14],
+      pelvisRot: [0.12, -0.68, -0.10], // deep coiled crouch
+      spineRot: [0.22, -0.30, -0.14],
+      headRot: [-0.10, 0.84, 0.12],
       rearShoulder: [-0.25, 0.18, -0.22],
       rearElbow: [-1.56, -0.12, -0.12],
       leadHip: [-0.68, 0.18, 0.08],
-      leadKnee: [0.82, 0, 0]
+      leadKnee: [0.84, 0, 0]
     },
     peak: {
-      pelvisPos: [0.0, -0.02, 0.25],
-      pelvisRot: [-0.04, 0.28, 0.06],
-      spineRot: [-0.08, 0.48, 0.08],
-      headRot: [0.12, -0.66, -0.08],
+      pelvisPos: [0.0, 0.01, 0.25],
+      pelvisRot: [-0.06, 0.62, 0.08], // explosive upward hip corkscrew!
+      spineRot: [-0.10, 0.52, 0.08],
+      headRot: [0.12, -0.98, -0.08],
       leadShoulder: [-0.78, -0.30, 0.16],
       leadElbow: [-2.16, 0.24, 0.28],
       rearShoulder: [-1.22, 0.10, -0.05],
       rearElbow: [-1.36, -0.18, -0.10],
-      leadHip: [-0.28, 0.14, 0.06],
-      leadKnee: [0.24, 0, 0],
-      rearHip: [0.24, 0.22, -0.08],
-      rearKnee: [0.20, 0, 0]
+      leadHip: [-0.26, -0.10, 0.06],
+      leadKnee: [0.22, 0, 0],
+      rearHip: [0.32, 0.44, -0.08],
+      rearKnee: [0.22, 0, 0],
+      rearFoot: [-0.72, 0.36, 0]
     }
   },
   gazelle_hook: {
     windup: {
       pelvisPos: [0.05, -0.22, 0.04],
-      pelvisRot: [0.16, -0.14, 0.08],
-      spineRot: [0.26, 0.24, 0.12],
-      headRot: [-0.16, -0.10, -0.08],
-      leadShoulder: [-0.55, -0.25, 0.42],
-      leadElbow: [-1.62, 0.28, 0.24],
+      pelvisRot: [0.16, 0.14, 0.08],
+      spineRot: [0.26, 0.28, 0.12],
+      headRot: [-0.16, -0.32, -0.08],
+      leadShoulder: [-0.24, -0.22, 1.32],
+      leadElbow: [-1.46, 0.0, 0.0],
       leadHip: [-0.82, 0.18, 0.10],
       leadKnee: [1.06, 0, 0],
       rearHip: [0.16, -0.22, -0.12],
@@ -265,16 +272,16 @@ const STRIKE_POSES = {
     },
     peak: {
       pelvisPos: [-0.02, 0.12, 0.34],
-      pelvisRot: [-0.06, -0.76, -0.06],
-      spineRot: [-0.08, -0.56, -0.10],
-      headRot: [0.12, 1.12, 0.08],
-      leadShoulder: [-1.52, 0.18, 0.66],
-      leadElbow: [-1.32, 0.44, 0.48],
+      pelvisRot: [-0.06, -1.04, -0.06], // leaping hip rotation!
+      spineRot: [-0.08, -0.58, -0.10],
+      headRot: [0.12, 1.38, 0.08],
+      leadShoulder: [-0.22, -0.30, 1.44], // horizontal leaping hook!
+      leadElbow: [-1.52, 0.0, 0.0],
       rearShoulder: [-0.78, 0.32, -0.15],
       rearElbow: [-2.18, -0.24, -0.28],
-      leadHip: [-0.42, -0.12, 0.08],
+      leadHip: [-0.42, -0.36, 0.08],
       leadKnee: [0.46, 0, 0],
-      rearHip: [0.44, -0.18, -0.10],
+      rearHip: [0.44, -0.24, -0.10],
       rearKnee: [0.38, 0, 0]
     }
   },
@@ -714,15 +721,31 @@ export function evaluateStepPoses(step, u, timeSec, opts) {
   const windPose = blendPoses(idleA, spec.windup, commit);
   const peakPose = blendPoses(idleA, spec.peak, commit);
 
+  const sampleForwardPose = (p) => {
+    if (p < 0.24) return blendPoses(idleA, windPose, easeInOutQuad(p / 0.24));
+    if (p < 0.48) return blendPoses(windPose, peakPose, easeOutCubic((p - 0.24) / 0.24));
+    if (p < 0.60) return peakPose;
+    return blendPoses(peakPose, idleA, easeInOutQuad((p - 0.60) / 0.40));
+  };
+
   let attackerPose;
-  if (u < 0.24) {
-    attackerPose = blendPoses(idleA, windPose, easeInOutQuad(u / 0.24));
-  } else if (u < 0.48) {
-    attackerPose = blendPoses(windPose, peakPose, easeOutCubic((u - 0.24) / 0.24));
-  } else if (u < 0.60) {
-    attackerPose = peakPose;
+  let ikWeight;
+
+  // INSTANT CONTACT RETRACTION RULE:
+  // As soon as the strike physically hits ANY part of the defender (glove, arm, head, body, thigh)
+  // at `collisionU`, halt all forward extension immediately and snap the limb cleanly back to guard!
+  if (collisionU !== null && step.impact !== 'evade' && u > collisionU) {
+    const contactPose = sampleForwardPose(Math.min(collisionU, 0.48));
+    const retractWindow = Math.max(0.26, 0.92 - collisionU);
+    const retractT = Math.min(1, (u - collisionU) / retractWindow);
+    attackerPose = blendPoses(contactPose, idleA, easeOutCubic(retractT));
+
+    const contactIK = computeStrikeIKWeight(Math.min(collisionU, 0.48));
+    const ikRelease = Math.min(1, (u - collisionU) / 0.14);
+    ikWeight = contactIK * (1 - easeOutCubic(ikRelease));
   } else {
-    attackerPose = blendPoses(peakPose, idleA, easeInOutQuad((u - 0.60) / 0.40));
+    attackerPose = sampleForwardPose(u);
+    ikWeight = computeStrikeIKWeight(u);
   }
 
   // --- Defender Reaction ---
@@ -738,7 +761,6 @@ export function evaluateStepPoses(step, u, timeSec, opts) {
       defenderPose = blendPoses(scaledReact, idleD, easeInOutQuad((u - 0.42) / 0.58));
     }
   } else if (step.reaction === 'guard_high' || step.reaction === 'guard_center' || step.reaction === 'guard_low' || step.reaction === 'parry_jab') {
-    // Anticipatory defensive guard activates just before impact so the attacker's strike physically hits the raised guard!
     if (u < 0.30) {
       defenderPose = blendPoses(idleD, scaledReact, easeOutCubic(u / 0.30));
     } else if (u < 0.78) {
@@ -747,13 +769,10 @@ export function evaluateStepPoses(step, u, timeSec, opts) {
       defenderPose = blendPoses(scaledReact, idleD, easeInOutQuad((u - 0.78) / 0.22));
     }
   } else if (step.reaction && step.reaction !== 'none') {
-    // Before a clean liver/body shot lands, the defender's guard is still high from the head setup
-    // so the liver & ribs are genuinely open underneath the raised elbow!
     const preImpactPose = (step.target === 'liver' || step.strike === 'liver_hook')
       ? blendPoses(idleD, REACTION_POSES.guard_high, u < 0.25 ? easeOutCubic(u / 0.25) : 1.0)
       : idleD;
 
-    // Impact recoil starts at exact 3D collision moment `collisionU` (if triggered!)
     if (collisionU !== null && u >= collisionU) {
       const elapsed = u - collisionU;
       if (elapsed < 0.16) {
@@ -772,7 +791,7 @@ export function evaluateStepPoses(step, u, timeSec, opts) {
     attackerPose,
     defenderPose,
     meta,
-    ikWeight: computeStrikeIKWeight(u)
+    ikWeight
   };
 }
 

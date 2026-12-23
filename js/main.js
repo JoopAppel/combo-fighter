@@ -73,7 +73,6 @@ const state = {
 const sound = new SoundEngine();
 const splashEl = document.getElementById('splash-screen');
 const btnSplashMusic = document.getElementById('btn-splash-music');
-const splashMusicLabel = document.getElementById('splash-music-label');
 
 const flagAnim = startWavingFlags(
   document.getElementById('flag-nl'),
@@ -81,25 +80,34 @@ const flagAnim = startWavingFlags(
 );
 
 function updateSplashMusicUI() {
-  btnSplashMusic.classList.toggle('playing', sound.musicPlaying);
-  splashMusicLabel.textContent = sound.musicPlaying
-    ? '80s MIDI Synth ON  (Click to mute)'
-    : 'Klik voor 80s MIDI geluid / Play 80s Synth';
+  const isMuted = !sound.musicEnabled;
+  btnSplashMusic.classList.toggle('muted', isMuted);
+  const label = isMuted ? 'Geluid aanzetten / Unmute music' : 'Geluid uitzetten / Mute music';
+  btnSplashMusic.title = label;
+  btnSplashMusic.setAttribute('aria-label', label);
 }
+
+// Music is ON by default — start immediately if browser permits autoplay, and auto-unlock on first gesture
+sound.startTitleMusic();
+updateSplashMusicUI();
+
+function unlockSplashMusicOnce(e) {
+  if (splashEl.classList.contains('hidden')) return;
+  if (!sound.musicEnabled) return;
+  if (e && e.target && (e.target.closest('#btn-splash-music') || e.target.closest('.flag-btn'))) return;
+  sound.startTitleMusic();
+}
+window.addEventListener('pointerdown', unlockSplashMusicOnce);
+window.addEventListener('keydown', unlockSplashMusicOnce);
 
 btnSplashMusic.addEventListener('click', (e) => {
   e.stopPropagation();
-  if (sound.musicPlaying) sound.stopTitleMusic();
-  else sound.startTitleMusic();
-  updateSplashMusicUI();
-});
-
-let splashAudioUnlocked = false;
-splashEl.addEventListener('pointerdown', (e) => {
-  if (splashAudioUnlocked) return;
-  if (e.target.closest('#btn-splash-music') || e.target.closest('.flag-btn')) return;
-  splashAudioUnlocked = true;
-  sound.startTitleMusic();
+  sound.musicEnabled = !sound.musicEnabled;
+  if (sound.musicEnabled) {
+    sound.startTitleMusic();
+  } else {
+    sound.stopTitleMusic();
+  }
   updateSplashMusicUI();
 });
 
@@ -948,8 +956,9 @@ function animate(now) {
         defender.setActiveAimSpot(null);
       }
 
-      // 6. Motion trail during active strike window
-      if (u >= 0.16 && u <= 0.68 && step.impact !== 'evade') {
+      // 6. Motion trail during forward extension (clears immediately once retracting after contact!)
+      const isRetractingAfterHit = state.collisionU !== null && u > state.collisionU + 0.05;
+      if (u >= 0.16 && u <= 0.68 && !isRetractingAfterHit && step.impact !== 'evade') {
         const limbWorld = attacker.getWorldMarker(step.limb);
         vfx.pushTrailPoint(limbWorld, meta.isKick);
       } else {
@@ -964,7 +973,8 @@ function animate(now) {
       }
 
       // 8. Real-Time 3D Collision Detection (Glove-vs-Glove, Glove-vs-Forearm, Limb-vs-Body!)
-      if (state.impactFiredForStep !== state.stepIndex && u >= 0.24 && u <= 0.65) {
+      //    Triggers instant retraction the very frame ANY part of the defender is touched!
+      if (state.impactFiredForStep !== state.stepIndex && u >= 0.20 && u <= 0.65) {
         const col = detectStrikeCollision(attacker, defender, step);
         const triggerByContact = col.hit;
         const triggerFallback = u >= 0.50 && (step.impact === 'evade' || col.minDistance < 0.42);

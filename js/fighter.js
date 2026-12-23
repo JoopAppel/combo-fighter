@@ -925,7 +925,11 @@ export class FighterRig {
 
     const pole = _tmpV3;
     if (poleHint === 'hook') {
-      pole.set(sign * 0.92, -0.15, 0.15).normalize();
+      // Textbook horizontal head hook: elbow lifted level with shoulder/fist parallel to ring floor!
+      pole.set(sign * 0.97, 0.24, -0.06).normalize();
+    } else if (poleHint === 'body_hook') {
+      // Horizontal liver / body hook: elbow stays wide & level with ribcage instead of dropping!
+      pole.set(sign * 0.96, 0.10, -0.08).normalize();
     } else if (poleHint === 'uppercut') {
       pole.set(sign * 0.25, -0.96, 0.10).normalize();
     } else if (poleHint === 'overhand') {
