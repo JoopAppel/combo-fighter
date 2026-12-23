@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { WEIGHT_CLASSES } from './i18n.js';
+import { getLeatherTextures, getFabricTextures, getWrapTexture, getSkinRoughnessMap } from './textures.js';
 
 /**
- * Stylized Anatomical 3D Fighter Rig with:
- * - Real height (cm), weight class (muscle/width mass & physics), gender, hair, gear colors
- * - Orthodox / Southpaw stance mirroring
- * - Foot sole sensors (heel + toe on both feet) for exact Y=0 floor collision
- * - Anatomical target markers + glowing yellow "Aim Spot" ("gele mikvlek") indicator meshes
- *   mounted directly onto the defender's animated skeleton!
- * - Real 3D Analytical 2-Bone IK arm/leg aim helpers so strikes accurately target exact body parts!
+ * Anatomy v2 Stylized 3D Fighter Rig:
+ * - Sculpted LatheGeometry anatomical contours (V-taper torso, trapezius, sculpted biceps/forearms,
+ *   quads, muscular calves) eliminating blocky cylinder/sphere seams.
+ * - PBR pebbled leather pro boxing gloves with Velcro cuff, woven shorts, ribbed wraps, and
+ *   organic skin roughness responding to the Arena HDRI environment map.
+ * - Real height (cm), weight class mass scaling, male/female proportions, hairstyles, and
+ *   Orthodox / Southpaw mirroring.
+ * - Heel/toe ground sensors, glowing yellow anatomical aim-spot indicators, and 2-bone IK solver.
  */
 
 const _tmpV1 = new THREE.Vector3();
@@ -16,11 +18,24 @@ const _tmpV2 = new THREE.Vector3();
 const _tmpV3 = new THREE.Vector3();
 const _tmpV4 = new THREE.Vector3();
 const _tmpDir = new THREE.Vector3();
-const _tmpUp = new THREE.Vector3(0, 1, 0);
 const _tmpDown = new THREE.Vector3(0, -1, 0);
 const _tmpQ1 = new THREE.Quaternion();
 const _tmpQ2 = new THREE.Quaternion();
 const _tmpMat = new THREE.Matrix4();
+
+/**
+ * Helper to create a smooth anatomical LatheGeometry from [radius, y] profile pairs.
+ * Guarantees ascending Y order so Three.js always generates outward-facing front normals!
+ */
+function buildLatheProfile(profilePairs, radialSegments = 22) {
+  const ordered = profilePairs[0][1] > profilePairs[profilePairs.length - 1][1]
+    ? [...profilePairs].reverse()
+    : profilePairs;
+  const pts = ordered.map(([r, y]) => new THREE.Vector2(Math.max(0.0005, r), y));
+  const geo = new THREE.LatheGeometry(pts, radialSegments);
+  geo.computeVertexNormals();
+  return geo;
+}
 
 export class FighterRig {
   constructor(config) {
@@ -74,25 +89,24 @@ export class FighterRig {
     const wSpec = this.getWeightSpec();
     const isFemale = cfg.gender === 'female';
 
-    // Real height ratio relative to 180 cm baseline
     const hScale = cfg.heightCm / 180;
-    const torsoW = wSpec.widthScale * (isFemale ? 0.87 : 1.04);
-    const hipW = wSpec.widthScale * (isFemale ? 1.03 : 0.94);
+    const torsoW = wSpec.widthScale * (isFemale ? 0.87 : 1.05);
+    const hipW = wSpec.widthScale * (isFemale ? 1.04 : 0.94);
     const torsoD = wSpec.depthScale * (isFemale ? 0.90 : 1.02);
     const limbR = wSpec.limbScale * (isFemale ? 0.88 : 1.0);
 
-    // Base segment lengths (scaled by height)
-    const footH = 0.08 * hScale;
+    // Segment lengths scaled cleanly by height
+    const footH = 0.078 * hScale;
     const shinLen = 0.43 * hScale;
     const thighLen = 0.45 * hScale;
     const pelvisY = footH + shinLen + thighLen;
-    const torsoLen = 0.48 * hScale;
-    const neckLen = 0.08 * hScale;
+    const torsoLen = 0.485 * hScale;
+    const neckLen = 0.082 * hScale;
     const headR = 0.105 * (0.65 + 0.35 * hScale);
     const upperArmLen = 0.29 * hScale;
     const forearmLen = 0.26 * hScale;
     const shoulderX = 0.195 * torsoW * (0.75 + 0.25 * hScale);
-    const hipX = 0.105 * hipW * (0.78 + 0.22 * hScale);
+    const hipX = 0.104 * hipW * (0.78 + 0.22 * hScale);
 
     this.metrics = {
       heightM: cfg.heightCm / 100,
@@ -113,242 +127,333 @@ export class FighterRig {
       reachM: upperArmLen + forearmLen + 0.165
     };
 
-    // Materials
+    // --- PBR Materials (Arena HDRI responsive!) ---
+    const leather = getLeatherTextures();
+    const fabric = getFabricTextures();
+    const wrapTex = getWrapTexture();
+    const skinRough = getSkinRoughnessMap();
+
     const skinMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(cfg.skinTone),
-      roughness: 0.62,
-      metalness: 0.03
-    });
-    const hairMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(cfg.hairColor),
-      roughness: 0.72,
-      metalness: 0.06
-    });
-    const gloveMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(cfg.gloveColor),
-      roughness: 0.34,
-      metalness: 0.12
-    });
-    const gloveTrimMat = new THREE.MeshStandardMaterial({
-      color: 0xf0f2f6,
-      roughness: 0.5,
-      metalness: 0.05
-    });
-    const shortsMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(cfg.shortsColor),
-      roughness: 0.65,
-      metalness: 0.06
-    });
-    const shortsStripeMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(cfg.gloveColor),
-      roughness: 0.55
-    });
-    const wrapMat = new THREE.MeshStandardMaterial({
-      color: 0xebeef2,
-      roughness: 0.8
-    });
-    const darkMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1c22,
-      roughness: 0.6
+      roughness: 0.56,
+      roughnessMap: skinRough,
+      metalness: 0.04,
+      envMapIntensity: 0.65
     });
 
-    // --- Pelvis / Root Body Pivot ---
+    const hairMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(cfg.hairColor),
+      roughness: 0.62,
+      metalness: 0.08,
+      envMapIntensity: 0.55
+    });
+
+    const gloveMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(cfg.gloveColor),
+      roughness: 0.36,
+      roughnessMap: leather.roughnessMap,
+      bumpMap: leather.bumpMap,
+      bumpScale: 0.005,
+      metalness: 0.12,
+      envMapIntensity: 1.15
+    });
+
+    const glovePalmMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(cfg.gloveColor).multiplyScalar(0.76),
+      roughness: 0.46,
+      bumpMap: leather.bumpMap,
+      bumpScale: 0.004,
+      metalness: 0.08,
+      envMapIntensity: 0.9
+    });
+
+    const gloveTrimMat = new THREE.MeshStandardMaterial({
+      color: 0xf0f2f6,
+      roughness: 0.42,
+      bumpMap: leather.bumpMap,
+      bumpScale: 0.003,
+      metalness: 0.08,
+      envMapIntensity: 0.95
+    });
+
+    const shortsMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(cfg.shortsColor),
+      roughness: 0.52,
+      bumpMap: fabric.bumpMap,
+      bumpScale: 0.0035,
+      metalness: 0.08,
+      envMapIntensity: 0.85
+    });
+
+    const shortsStripeMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(cfg.gloveColor),
+      roughness: 0.44,
+      bumpMap: fabric.bumpMap,
+      bumpScale: 0.0025,
+      metalness: 0.10,
+      envMapIntensity: 0.95
+    });
+
+    const goldPatchMat = new THREE.MeshStandardMaterial({
+      color: 0xe5a238,
+      roughness: 0.34,
+      metalness: 0.45,
+      envMapIntensity: 1.1
+    });
+
+    const wrapMat = new THREE.MeshStandardMaterial({
+      map: wrapTex,
+      color: 0xf4f6f9,
+      roughness: 0.78,
+      metalness: 0.02
+    });
+
+    const darkMat = new THREE.MeshStandardMaterial({
+      color: 0x161920,
+      roughness: 0.55,
+      metalness: 0.1
+    });
+
+    // --- Pelvis / Athletic Muay Thai Shorts Core ---
     const pelvis = new THREE.Group();
     pelvis.position.set(0, pelvisY, 0);
     this.root.add(pelvis);
     this.joints.pelvis = pelvis;
 
-    const pelvisMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.138 * hipW, 0.155 * hipW, 0.18 * hScale, 18),
-      shortsMat
-    );
-    pelvisMesh.scale.set(1.12, 1, 0.78 * torsoD / torsoW);
-    pelvisMesh.position.y = -0.02 * hScale;
+    const pelvisGeo = buildLatheProfile([
+      [0.08 * hipW, -0.115 * hScale],
+      [0.156 * hipW, -0.095 * hScale],
+      [0.162 * hipW, -0.025 * hScale],
+      [0.152 * hipW, 0.040 * hScale],
+      [0.144 * hipW, 0.082 * hScale],
+      [0.110 * hipW, 0.092 * hScale]
+    ], 24);
+    const pelvisMesh = new THREE.Mesh(pelvisGeo, shortsMat);
+    pelvisMesh.scale.set(1.10, 1, 0.78 * torsoD / torsoW);
     pelvisMesh.castShadow = true;
     pelvis.add(pelvisMesh);
 
+    // Multi-ribbed Muay Thai elastic waistband + front woven patch
     const waistband = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.142 * hipW, 0.142 * hipW, 0.045 * hScale, 18),
+      new THREE.CylinderGeometry(0.146 * hipW, 0.149 * hipW, 0.056 * hScale, 24),
       shortsStripeMat
     );
-    waistband.scale.set(1.12, 1, 0.80 * torsoD / torsoW);
-    waistband.position.y = 0.065 * hScale;
+    waistband.scale.set(1.11, 1, 0.80 * torsoD / torsoW);
+    waistband.position.y = 0.062 * hScale;
     pelvis.add(waistband);
 
-    // --- Spine / Torso ---
+    const frontPatch = new THREE.Mesh(
+      new THREE.BoxGeometry(0.075 * hipW, 0.036 * hScale, 0.014),
+      goldPatchMat
+    );
+    frontPatch.position.set(0, 0.062 * hScale, 0.120 * torsoD);
+    pelvis.add(frontPatch);
+
+    // --- Spine / Sculpted Athletic Torso (LatheGeometry) ---
     const spine = new THREE.Group();
-    spine.position.set(0, 0.07 * hScale, 0);
+    spine.position.set(0, 0.072 * hScale, 0);
     pelvis.add(spine);
     this.joints.spine = spine;
 
-    const waistRadiusBottom = 0.125 * (isFemale ? hipW * 0.84 : torsoW * 0.90);
-    const chestRadiusTop = 0.165 * torsoW;
-    const torsoMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(chestRadiusTop, waistRadiusBottom, torsoLen * 0.84, 20),
-      skinMat
-    );
-    torsoMesh.scale.set(1.16, 1, 0.72 * torsoD / torsoW);
-    torsoMesh.position.y = torsoLen * 0.44;
+    const waistR = isFemale ? 0.110 * hipW : 0.126 * torsoW;
+    const ribR = isFemale ? 0.132 * torsoW : 0.148 * torsoW;
+    const chestR = isFemale ? 0.148 * torsoW : 0.172 * torsoW;
+    const topR = isFemale ? 0.124 * torsoW : 0.148 * torsoW;
+
+    const torsoGeo = buildLatheProfile([
+      [0.128 * hipW, 0.00],
+      [waistR, torsoLen * 0.16],       // athletic waist taper
+      [waistR * 1.03, torsoLen * 0.30], // obliques
+      [ribR, torsoLen * 0.48],          // lower lats / ribs
+      [chestR, torsoLen * 0.70],        // broad chest / lats peak
+      [chestR * 0.98, torsoLen * 0.82], // upper pectorals / collar
+      [topR * 0.72, torsoLen * 0.92],   // sloped trapezius
+      [0.055 * limbR, torsoLen * 0.98]  // smooth neck base merge
+    ], 26);
+
+    const torsoMesh = new THREE.Mesh(torsoGeo, skinMat);
+    torsoMesh.scale.set(1.14, 1, 0.72 * torsoD / torsoW);
     torsoMesh.castShadow = true;
     spine.add(torsoMesh);
 
-    const upperChest = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.088 * torsoW, shoulderX * 1.48, 8, 16),
-      isFemale ? shortsMat : skinMat
+    // Smooth shoulder girdle & trapezius bridge (eliminates detached-shoulder look)
+    const shoulderGirdle = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.076 * torsoW, shoulderX * 1.46, 10, 18),
+      skinMat
     );
-    upperChest.rotation.z = Math.PI / 2;
-    upperChest.scale.set(1, 1, 0.85 * torsoD / torsoW);
-    upperChest.position.set(0, torsoLen * 0.79, 0.008);
-    upperChest.castShadow = true;
-    spine.add(upperChest);
+    shoulderGirdle.rotation.z = Math.PI / 2;
+    shoulderGirdle.scale.set(1, 0.92, 0.84 * torsoD / torsoW);
+    shoulderGirdle.position.set(0, torsoLen * 0.81, 0.004);
+    shoulderGirdle.castShadow = true;
+    spine.add(shoulderGirdle);
 
     if (isFemale) {
-      const topMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(chestRadiusTop * 1.03, waistRadiusBottom * 1.03, torsoLen * 0.46, 20),
-        shortsMat
-      );
-      topMesh.scale.set(1.17, 1, 0.77 * torsoD / torsoW);
-      topMesh.position.set(0, torsoLen * 0.62, 0.004);
+      // Sleek athletic sports top following the exact sculpted rib/chest profile
+      const topGeo = buildLatheProfile([
+        [ribR * 1.01, torsoLen * 0.41],
+        [chestR * 1.04, torsoLen * 0.62],
+        [chestR * 1.01, torsoLen * 0.76],
+        [topR * 0.90, torsoLen * 0.84]
+      ], 24);
+      const topMesh = new THREE.Mesh(topGeo, shortsMat);
+      topMesh.scale.set(1.15, 1, 0.76 * torsoD / torsoW);
       topMesh.castShadow = true;
       spine.add(topMesh);
 
-      [-0.065 * torsoW, 0.065 * torsoW].forEach((bx) => {
-        const contour = new THREE.Mesh(
-          new THREE.SphereGeometry(0.064 * torsoW, 14, 12),
-          shortsMat
-        );
-        contour.scale.set(1.0, 0.92, 0.82);
-        contour.position.set(bx, torsoLen * 0.61, 0.075 * torsoD);
+      // Subtle anatomical bust contour blended cleanly into sports top
+      [-0.062 * torsoW, 0.062 * torsoW].forEach((bx) => {
+        const contour = new THREE.Mesh(new THREE.SphereGeometry(0.060 * torsoW, 14, 12), shortsMat);
+        contour.scale.set(1.02, 0.88, 0.64);
+        contour.position.set(bx, torsoLen * 0.62, 0.076 * torsoD);
         spine.add(contour);
       });
 
+      // Elastic sports-top underband + shoulder straps
       const topBand = new THREE.Mesh(
-        new THREE.CylinderGeometry(waistRadiusBottom * 1.045, waistRadiusBottom * 1.045, 0.032 * hScale, 20),
+        new THREE.CylinderGeometry(ribR * 1.02, ribR * 1.02, 0.032 * hScale, 24),
         shortsStripeMat
       );
-      topBand.scale.set(1.17, 1, 0.77 * torsoD / torsoW);
-      topBand.position.y = torsoLen * 0.40;
+      topBand.scale.set(1.15, 1, 0.76 * torsoD / torsoW);
+      topBand.position.y = torsoLen * 0.415;
       spine.add(topBand);
+
+      [-0.088 * torsoW, 0.088 * torsoW].forEach((sx) => {
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.024, torsoLen * 0.24, 0.14 * torsoD), shortsMat);
+        strap.position.set(sx, torsoLen * 0.80, 0.0);
+        spine.add(strap);
+      });
     } else {
+      // Subtle sculpted pectoral & abdominal shadow planes for athletic male torso
       [-0.072 * torsoW, 0.072 * torsoW].forEach((px) => {
-        const pec = new THREE.Mesh(new THREE.SphereGeometry(0.062 * torsoW, 12, 10), skinMat);
-        pec.scale.set(1.12, 0.68, 0.30);
-        pec.position.set(px, torsoLen * 0.68, 0.068 * torsoD);
+        const pec = new THREE.Mesh(new THREE.SphereGeometry(0.062 * torsoW, 14, 12), skinMat);
+        pec.scale.set(1.14, 0.68, 0.28);
+        pec.position.set(px, torsoLen * 0.69, 0.086 * torsoD);
         spine.add(pec);
       });
     }
 
-    // Target marker + Glowing Yellow Aim Spot: Liver (right lower ribs = -X in fighter local space)
+    // Anatomical Target Markers + Glowing Yellow Aim Spots
     const liverMarker = new THREE.Object3D();
-    liverMarker.position.set(-0.115 * torsoW, torsoLen * 0.28, 0.11 * torsoD);
+    liverMarker.position.set(-0.122 * torsoW, torsoLen * 0.30, 0.108 * torsoD);
     spine.add(liverMarker);
     this.markers.liver = liverMarker;
-    this.attachAimSpot('liver', liverMarker, 0.095, new THREE.Vector3(-0.7, 0, 0.75).normalize());
+    this.attachAimSpot('liver', liverMarker, 0.095, new THREE.Vector3(-0.72, 0, 0.70).normalize());
 
-    // Target marker + Glowing Yellow Aim Spot: Solar Plexus / Body center
     const solarMarker = new THREE.Object3D();
-    solarMarker.position.set(0, torsoLen * 0.36, 0.128 * torsoD);
+    solarMarker.position.set(0, torsoLen * 0.38, 0.125 * torsoD);
     spine.add(solarMarker);
     this.markers.body = solarMarker;
     this.attachAimSpot('body', solarMarker, 0.10, new THREE.Vector3(0, 0, 1));
 
-    // --- Neck & Head ---
+    // --- Neck & Sculpted Head ---
     const neck = new THREE.Group();
     neck.position.set(0, torsoLen * 0.90, 0.01);
     spine.add(neck);
     this.joints.neck = neck;
 
-    const neckMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.048 * limbR, 0.056 * limbR, neckLen * 1.25, 14),
-      skinMat
-    );
-    neckMesh.position.y = neckLen * 0.45;
+    const neckGeo = buildLatheProfile([
+      [0.064 * limbR, -0.01],
+      [0.052 * limbR, neckLen * 0.45],
+      [0.050 * limbR, neckLen * 1.05]
+    ], 16);
+    const neckMesh = new THREE.Mesh(neckGeo, skinMat);
     neckMesh.castShadow = true;
     neck.add(neckMesh);
 
     const headGroup = new THREE.Group();
-    headGroup.position.set(0, neckLen * 1.05, 0.015);
+    headGroup.position.set(0, neckLen * 1.02, 0.015);
     neck.add(headGroup);
     this.joints.head = headGroup;
 
-    const cranium = new THREE.Mesh(new THREE.SphereGeometry(headR, 20, 16), skinMat);
-    cranium.scale.set(0.88, 1.06, 0.96);
-    cranium.position.y = headR * 0.82;
-    cranium.castShadow = true;
-    headGroup.add(cranium);
+    // Sculpted head profile (chin -> jaw -> cheeks -> cranium)
+    const headGeo = buildLatheProfile([
+      [0.001, headR * 0.04],
+      [headR * 0.42, headR * 0.16],  // chin
+      [headR * 0.68, headR * 0.38],  // jawline
+      [headR * 0.85, headR * 0.72],  // cheekbones
+      [headR * 0.92, headR * 1.08],  // temples / forehead
+      [headR * 0.84, headR * 1.48],  // upper skull
+      [headR * 0.46, headR * 1.76],  // crown
+      [0.001, headR * 1.84]
+    ], 24);
+    const headMesh = new THREE.Mesh(headGeo, skinMat);
+    headMesh.scale.set(0.90, 1.0, 1.02);
+    headMesh.castShadow = true;
+    headGroup.add(headMesh);
 
-    const jaw = new THREE.Mesh(
-      new THREE.CylinderGeometry(headR * 0.68, headR * 0.46, headR * 0.62, 14),
-      skinMat
-    );
-    jaw.position.set(0, headR * 0.34, headR * 0.16);
-    jaw.scale.set(0.95, 1, 0.95);
-    headGroup.add(jaw);
-
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.15, headR * 0.34, 8), skinMat);
-    nose.rotation.x = Math.PI * 0.42;
-    nose.position.set(0, headR * 0.72, headR * 0.92);
+    // Sculpted nose bridge
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.14, headR * 0.34, 10), skinMat);
+    nose.rotation.x = Math.PI * 0.40;
+    nose.position.set(0, headR * 0.74, headR * 0.93);
     headGroup.add(nose);
 
-    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x16181e, roughness: 0.25 });
-    [-1, 1].forEach((side) => {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.085, 8, 8), eyeMat);
-      eye.position.set(side * headR * 0.31, headR * 0.86, headR * 0.83);
-      headGroup.add(eye);
+    // Subtle mouth / lip shadow line
+    const mouth = new THREE.Mesh(
+      new THREE.CapsuleGeometry(headR * 0.032, headR * 0.22, 4, 8),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(cfg.skinTone).multiplyScalar(0.68), roughness: 0.6 })
+    );
+    mouth.rotation.z = Math.PI / 2;
+    mouth.position.set(0, headR * 0.42, headR * 0.76);
+    headGroup.add(mouth);
 
-      const brow = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.28, headR * 0.06, headR * 0.07), hairMat);
-      brow.position.set(side * headR * 0.31, headR * 0.99, headR * 0.85);
-      brow.rotation.z = side * -0.14;
+    // Expressive eyes with white sclera, dark iris, and brow ridge
+    const scleraMat = new THREE.MeshStandardMaterial({ color: 0xf4f5f8, roughness: 0.2 });
+    const irisMat = new THREE.MeshStandardMaterial({ color: 0x161a24, roughness: 0.12, metalness: 0.15 });
+    [-1, 1].forEach((side) => {
+      const sclera = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.095, 10, 8), scleraMat);
+      sclera.scale.set(1.1, 0.75, 0.65);
+      sclera.position.set(side * headR * 0.30, headR * 0.90, headR * 0.82);
+      headGroup.add(sclera);
+
+      const iris = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.056, 10, 8), irisMat);
+      iris.position.set(side * headR * 0.30, headR * 0.90, headR * 0.865);
+      headGroup.add(iris);
+
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.29, headR * 0.058, headR * 0.08), hairMat);
+      brow.position.set(side * headR * 0.30, headR * 1.04, headR * 0.85);
+      brow.rotation.z = side * -0.15;
       headGroup.add(brow);
 
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.15, 8, 8), skinMat);
-      ear.scale.set(0.42, 1.1, 0.72);
-      ear.position.set(side * headR * 0.86, headR * 0.76, -headR * 0.04);
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.15, 10, 8), skinMat);
+      ear.scale.set(0.40, 1.12, 0.72);
+      ear.position.set(side * headR * 0.84, headR * 0.80, -headR * 0.04);
       headGroup.add(ear);
     });
 
     this.buildHair(headGroup, cfg.hairStyle, headR, hairMat);
 
-    // Head collision center
     const headCenter = new THREE.Object3D();
-    headCenter.position.set(0, headR * 0.76, 0.01);
+    headCenter.position.set(0, headR * 0.84, 0.02);
     headGroup.add(headCenter);
     this.markers.headCenter = headCenter;
 
-    // Target marker + Glowing Yellow Aim Spot: Face / Chin (front of face!)
     const headMarker = new THREE.Object3D();
-    headMarker.position.set(0, headR * 0.64, headR * 1.02);
+    headMarker.position.set(0, headR * 0.68, headR * 1.02);
     headGroup.add(headMarker);
     this.markers.head = headMarker;
     this.attachAimSpot('head', headMarker, 0.082, new THREE.Vector3(0, 0, 1));
 
-    // Side Jaw / Temple target (for hooks & high kicks)
     const jawRightMarker = new THREE.Object3D();
-    jawRightMarker.position.set(-headR * 0.88, headR * 0.62, headR * 0.32);
+    jawRightMarker.position.set(-headR * 0.86, headR * 0.64, headR * 0.34);
     headGroup.add(jawRightMarker);
     this.markers.jawRight = jawRightMarker;
     this.attachAimSpot('jawRight', jawRightMarker, 0.078, new THREE.Vector3(-0.92, 0, 0.38).normalize());
 
     const jawLeftMarker = new THREE.Object3D();
-    jawLeftMarker.position.set(headR * 0.88, headR * 0.62, headR * 0.32);
+    jawLeftMarker.position.set(headR * 0.86, headR * 0.64, headR * 0.34);
     headGroup.add(jawLeftMarker);
     this.markers.jawLeft = jawLeftMarker;
     this.attachAimSpot('jawLeft', jawLeftMarker, 0.078, new THREE.Vector3(0.92, 0, 0.38).normalize());
 
-    // --- Arms (Left = +X, Right = -X) ---
-    this.buildArm(spine, 'L', 1, shoulderX, torsoLen * 0.82, upperArmLen, forearmLen, limbR, skinMat, gloveMat, gloveTrimMat, wrapMat);
-    this.buildArm(spine, 'R', -1, shoulderX, torsoLen * 0.82, upperArmLen, forearmLen, limbR, skinMat, gloveMat, gloveTrimMat, wrapMat);
+    // --- Sculpted Arms & Pro Boxing Gloves ---
+    this.buildArm(spine, 'L', 1, shoulderX, torsoLen * 0.82, upperArmLen, forearmLen, limbR, skinMat, gloveMat, glovePalmMat, gloveTrimMat, wrapMat, goldPatchMat);
+    this.buildArm(spine, 'R', -1, shoulderX, torsoLen * 0.82, upperArmLen, forearmLen, limbR, skinMat, gloveMat, glovePalmMat, gloveTrimMat, wrapMat, goldPatchMat);
 
-    // --- Legs (Left = +X, Right = -X) ---
+    // --- Sculpted Legs & Kickboxing Shorts/Wraps ---
     this.buildLeg(pelvis, 'L', 1, hipX, thighLen, shinLen, footH, limbR, skinMat, shortsMat, shortsStripeMat, wrapMat, darkMat);
     this.buildLeg(pelvis, 'R', -1, hipX, thighLen, shinLen, footH, limbR, skinMat, shortsMat, shortsStripeMat, wrapMat, darkMat);
   }
 
-  /**
-   * Attaches a glowing, pulsing yellow anatomical aim spot ("gele vlek") directly onto a target marker.
-   * Uses a soft radial-glow canvas texture + inner bullseye ring, rendered with slight depth bias so it
-   * visibly hugs the fighter's face, ribs, or thigh without clipping.
-   */
   attachAimSpot(key, parentMarker, radius, normalDir) {
     const group = new THREE.Group();
     group.visible = false;
@@ -363,15 +468,12 @@ export class FighterRig {
       depthWrite: false
     });
 
-    // Outer translucent yellow glow patch
     const disc = new THREE.Mesh(new THREE.CircleGeometry(radius * 1.25, 24), glowMat);
-    // Tiny offset along outward surface normal so it sits cleanly on top of the skin/shorts
     disc.position.copy(normalDir).multiplyScalar(0.018);
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normalDir);
     disc.quaternion.copy(q);
     group.add(disc);
 
-    // Secondary 3D glowing aura sphere (ensures high visibility even from oblique / side angles!)
     const auraMat = new THREE.MeshBasicMaterial({
       color: 0xffe126,
       transparent: true,
@@ -382,7 +484,6 @@ export class FighterRig {
     aura.position.copy(normalDir).multiplyScalar(0.008);
     group.add(aura);
 
-    // Crisp golden outer ring
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0xfff275,
       transparent: true,
@@ -399,10 +500,6 @@ export class FighterRig {
     this.aimSpots[key] = { group, glowMat, auraMat, ringMat, disc, ring };
   }
 
-  /**
-   * Shows a glowing pulsing yellow spot on a specific anatomical target on this fighter.
-   * Pass null to hide all aim spots.
-   */
   setActiveAimSpot(logicalTarget, pulseT = 0, impactFlash = 0) {
     const mirror = this.config.stance === 'southpaw';
     const lead = mirror ? 'R' : 'L';
@@ -437,58 +534,75 @@ export class FighterRig {
     if (style === 'bald') return;
 
     const cap = new THREE.Mesh(
-      new THREE.SphereGeometry(headR * 1.07, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      new THREE.SphereGeometry(headR * 1.04, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.54),
       hairMat
     );
-    cap.scale.set(0.90, 1.05, 0.99);
-    cap.position.set(0, headR * 0.89, -headR * 0.06);
+    cap.scale.set(0.90, 0.96, 1.02);
+    cap.position.set(0, headR * 0.96, -headR * 0.06);
     cap.rotation.x = -0.26;
     cap.castShadow = true;
     headGroup.add(cap);
 
     if (style === 'short') {
-      const topVol = new THREE.Mesh(new THREE.BoxGeometry(headR * 1.25, headR * 0.34, headR * 1.35), hairMat);
-      topVol.position.set(0, headR * 1.66, headR * 0.04);
-      topVol.rotation.x = -0.08;
+      const topVol = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.42, headR * 0.46, 8, 12), hairMat);
+      topVol.rotation.x = Math.PI / 2 - 0.14;
+      topVol.scale.set(1.45, 1.0, 0.58);
+      topVol.position.set(0, headR * 1.72, headR * 0.02);
       headGroup.add(topVol);
     } else if (style === 'spiky') {
       for (let i = -2; i <= 2; i++) {
-        const spike = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.24, headR * 0.62, 6), hairMat);
-        spike.position.set(i * headR * 0.24, headR * 1.82, (Math.abs(i) % 2) * headR * 0.22);
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.22, headR * 0.60, 7), hairMat);
+        spike.position.set(i * headR * 0.22, headR * 1.90, (Math.abs(i) % 2) * headR * 0.20);
         spike.rotation.z = -i * 0.14;
         spike.rotation.x = 0.12;
         headGroup.add(spike);
       }
     } else if (style === 'ponytail') {
-      const tail = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.26, headR * 1.25, 8, 12), hairMat);
-      tail.position.set(0, headR * 0.68, -headR * 1.22);
-      tail.rotation.x = 0.42;
+      const tie = new THREE.Mesh(
+        new THREE.TorusGeometry(headR * 0.22, headR * 0.055, 8, 14),
+        new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.5 })
+      );
+      tie.position.set(0, headR * 1.18, -headR * 1.02);
+      tie.rotation.x = 0.4;
+      headGroup.add(tie);
+
+      const tailGeo = buildLatheProfile([
+        [headR * 0.18, 0],
+        [headR * 0.30, -headR * 0.35],
+        [headR * 0.26, -headR * 1.05],
+        [headR * 0.11, -headR * 1.65],
+        [0.002, -headR * 1.85]
+      ], 14);
+      const tail = new THREE.Mesh(tailGeo, hairMat);
+      tail.position.set(0, headR * 1.18, -headR * 1.04);
+      tail.rotation.x = 0.36;
       tail.castShadow = true;
       headGroup.add(tail);
     } else if (style === 'bun') {
-      const bun = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.44, 14, 12), hairMat);
-      bun.position.set(0, headR * 1.68, -headR * 0.72);
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.42, 16, 12), hairMat);
+      bun.position.set(0, headR * 1.74, -headR * 0.70);
       bun.castShadow = true;
       headGroup.add(bun);
     }
   }
 
-  buildArm(spine, sideKey, sign, shoulderX, shoulderY, upperLen, foreLen, limbR, skinMat, gloveMat, gloveTrimMat, wrapMat) {
+  buildArm(spine, sideKey, sign, shoulderX, shoulderY, upperLen, foreLen, limbR, skinMat, gloveMat, glovePalmMat, gloveTrimMat, wrapMat, goldPatchMat) {
     const shoulder = new THREE.Group();
     shoulder.position.set(sign * shoulderX, shoulderY, 0);
     spine.add(shoulder);
     this.joints[`shoulder${sideKey}`] = shoulder;
 
-    const delt = new THREE.Mesh(new THREE.SphereGeometry(0.062 * limbR, 14, 12), skinMat);
-    delt.scale.set(1.0, 1.05, 0.95);
-    delt.castShadow = true;
-    shoulder.add(delt);
-
-    const upperArm = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.044 * limbR, upperLen - 0.06, 8, 12),
-      skinMat
-    );
-    upperArm.position.y = -upperLen * 0.5;
+    // Seamless anatomical deltoid -> bicep/tricep -> elbow profile (LatheGeometry)
+    const upperGeo = buildLatheProfile([
+      [0.002, 0.056 * limbR],
+      [0.064 * limbR, 0.015 * limbR],         // rounded deltoid cap
+      [0.060 * limbR, -upperLen * 0.16],      // lower deltoid
+      [0.052 * limbR, -upperLen * 0.46],      // bicep / tricep peak
+      [0.044 * limbR, -upperLen * 0.78],      // taper toward elbow
+      [0.040 * limbR, -upperLen * 0.98],      // elbow joint
+      [0.025 * limbR, -upperLen - 0.022]
+    ], 18);
+    const upperArm = new THREE.Mesh(upperGeo, skinMat);
     upperArm.castShadow = true;
     shoulder.add(upperArm);
 
@@ -497,42 +611,83 @@ export class FighterRig {
     shoulder.add(elbow);
     this.joints[`elbow${sideKey}`] = elbow;
 
-    const forearm = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.037 * limbR, foreLen - 0.05, 8, 12),
-      skinMat
-    );
-    forearm.position.y = -foreLen * 0.46;
+    // Seamless spherical elbow cap so bent elbows never show a step seam
+    const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(0.043 * limbR, 14, 12), skinMat);
+    elbow.add(elbowCap);
+
+    // Smooth tapered muscular forearm (brachioradialis bulge -> slender wrist)
+    const foreGeo = buildLatheProfile([
+      [0.028 * limbR, 0.024],
+      [0.043 * limbR, -foreLen * 0.06],       // elbow overlap cap
+      [0.045 * limbR, -foreLen * 0.25],       // forearm muscle peak
+      [0.036 * limbR, -foreLen * 0.62],       // mid forearm taper
+      [0.030 * limbR, -foreLen * 0.95],       // wrist
+      [0.026 * limbR, -foreLen - 0.01]
+    ], 18);
+    const forearm = new THREE.Mesh(foreGeo, skinMat);
     forearm.castShadow = true;
     elbow.add(forearm);
 
+    // --- Pro Sculpted Leather Boxing Glove ---
     const gloveGroup = new THREE.Group();
     gloveGroup.position.set(0, -foreLen, 0);
     elbow.add(gloveGroup);
     this.joints[`glove${sideKey}`] = gloveGroup;
 
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.044, 0.085, 14), gloveTrimMat);
-    cuff.position.y = 0.01;
+    // Padded leather wrist cuff
+    const cuffGeo = buildLatheProfile([
+      [0.044, 0.055],
+      [0.050, 0.038],
+      [0.053, -0.025],
+      [0.056, -0.045]
+    ], 18);
+    const cuff = new THREE.Mesh(cuffGeo, gloveMat);
     cuff.castShadow = true;
     gloveGroup.add(cuff);
 
-    const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.048, 0.032, 14), wrapMat);
-    strap.position.y = 0.025;
+    // Wide Velcro wrist strap + embossed label patch
+    const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.0545, 0.0525, 0.048, 18), gloveTrimMat);
+    strap.position.y = 0.014;
     gloveGroup.add(strap);
 
-    const gloveMain = new THREE.Mesh(new THREE.SphereGeometry(0.084, 16, 14), gloveMat);
-    gloveMain.scale.set(0.92, 1.18, 0.98);
-    gloveMain.position.set(0, -0.082, 0.008);
+    const cuffWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.024, 16), wrapMat);
+    cuffWrap.position.y = 0.052;
+    gloveGroup.add(cuffWrap);
+
+    const wristBadge = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.024, 0.012), goldPatchMat);
+    wristBadge.position.set(0, 0.014, 0.050);
+    gloveGroup.add(wristBadge);
+
+    // Anatomically curved padded knuckle dome
+    const gloveMain = new THREE.Mesh(new THREE.SphereGeometry(0.088, 20, 16), gloveMat);
+    gloveMain.scale.set(0.95, 1.14, 0.96);
+    gloveMain.position.set(0, -0.092, 0.008);
     gloveMain.castShadow = true;
     gloveGroup.add(gloveMain);
 
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.052, 6, 10), gloveMat);
-    thumb.position.set(-sign * 0.056, -0.072, 0.046);
-    thumb.rotation.z = sign * 0.35;
-    thumb.rotation.x = 0.25;
+    // Subtle inner palm cushion (darker leather contrast)
+    const palmPad = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), glovePalmMat);
+    palmPad.scale.set(0.85, 0.95, 0.65);
+    palmPad.position.set(-sign * 0.018, -0.072, -0.038);
+    gloveGroup.add(palmPad);
+
+    // Sculpted tucked thumb lock
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.027, 0.056, 8, 12), gloveMat);
+    thumb.position.set(-sign * 0.060, -0.078, 0.044);
+    thumb.rotation.z = sign * 0.36;
+    thumb.rotation.x = 0.26;
+    thumb.castShadow = true;
     gloveGroup.add(thumb);
 
+    // Center-of-glove collision marker (exact sphere center for leather-on-leather physics!)
+    const centerMarker = new THREE.Object3D();
+    centerMarker.position.set(0, -0.092, 0.008);
+    gloveGroup.add(centerMarker);
+    this.markers[`gloveCenter${sideKey}`] = centerMarker;
+
+    // Knuckle front-surface impact marker
     const tipMarker = new THREE.Object3D();
-    tipMarker.position.set(0, -0.155, 0.02);
+    tipMarker.position.set(0, -0.168, 0.016);
     gloveGroup.add(tipMarker);
     this.markers[`glove${sideKey}`] = tipMarker;
   }
@@ -543,32 +698,50 @@ export class FighterRig {
     pelvis.add(hip);
     this.joints[`hip${sideKey}`] = hip;
 
-    const shortsLeg = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.086 * limbR, 0.094 * limbR, thighLen * 0.56, 16),
-      shortsMat
-    );
-    shortsLeg.position.y = -thighLen * 0.28;
+    // Flared Muay Thai / Kickboxing shorts leg with snug bottom hem trim
+    const shortsLegGeo = buildLatheProfile([
+      [0.092 * limbR, 0.02],
+      [0.096 * limbR, -thighLen * 0.18],
+      [0.101 * limbR, -thighLen * 0.48],
+      [0.103 * limbR, -thighLen * 0.54]
+    ], 22);
+    const shortsLeg = new THREE.Mesh(shortsLegGeo, shortsMat);
     shortsLeg.castShadow = true;
     hip.add(shortsLeg);
 
-    const stripe = new THREE.Mesh(
-      new THREE.BoxGeometry(0.018, thighLen * 0.52, 0.036),
+    // Snug hem trim ring seated directly on the shorts bottom cuff
+    const hemTrim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.102 * limbR, 0.0065, 8, 22),
       shortsStripeMat
     );
-    stripe.position.set(sign * 0.086 * limbR, -thighLen * 0.28, 0);
+    hemTrim.rotation.x = Math.PI / 2;
+    hemTrim.position.y = -thighLen * 0.538;
+    hip.add(hemTrim);
+
+    // Side stripe on shorts leg (ends neatly at the hem!)
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.016, thighLen * 0.48, 0.032),
+      shortsStripeMat
+    );
+    stripe.position.set(sign * 0.094 * limbR, -thighLen * 0.28, 0);
     hip.add(stripe);
 
-    const thigh = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.066 * limbR, thighLen * 0.55, 8, 14),
-      skinMat
-    );
-    thigh.position.y = -thighLen * 0.62;
+    // Sculpted muscular thigh (LatheGeometry quads tapering cleanly into knee)
+    const thighGeo = buildLatheProfile([
+      [0.082 * limbR, -thighLen * 0.12],
+      [0.080 * limbR, -thighLen * 0.42],
+      [0.072 * limbR, -thighLen * 0.68],
+      [0.059 * limbR, -thighLen * 0.94],
+      [0.052 * limbR, -thighLen - 0.01]
+    ], 20);
+    const thigh = new THREE.Mesh(thighGeo, skinMat);
+    thigh.scale.set(0.96, 1, 1.06);
     thigh.castShadow = true;
     hip.add(thigh);
 
     // Outer thigh target marker + Yellow Aim Spot (for low kicks!)
     const thighMarker = new THREE.Object3D();
-    thighMarker.position.set(sign * 0.075 * limbR, -thighLen * 0.62, 0.045);
+    thighMarker.position.set(sign * 0.078 * limbR, -thighLen * 0.62, 0.045);
     hip.add(thighMarker);
     this.markers[`thigh${sideKey}`] = thighMarker;
     this.attachAimSpot(`thigh${sideKey}`, thighMarker, 0.095, new THREE.Vector3(sign * 0.85, 0, 0.52).normalize());
@@ -578,7 +751,8 @@ export class FighterRig {
     hip.add(knee);
     this.joints[`knee${sideKey}`] = knee;
 
-    const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(0.056 * limbR, 12, 10), skinMat);
+    // Seamless anatomical knee sphere so deep bends look organic
+    const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(0.056 * limbR, 14, 12), skinMat);
     knee.add(kneeCap);
 
     const kneeMarker = new THREE.Object3D();
@@ -586,49 +760,60 @@ export class FighterRig {
     knee.add(kneeMarker);
     this.markers[`knee${sideKey}`] = kneeMarker;
 
-    const shin = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.048 * limbR, shinLen - 0.08, 8, 14),
-      skinMat
-    );
-    shin.position.y = -shinLen * 0.48;
+    // Sculpted anatomical calf & shin (patella cap -> gastrocnemius bulge -> slender ankle!)
+    const shinGeo = buildLatheProfile([
+      [0.044 * limbR, 0.036],
+      [0.057 * limbR, 0.0],              // smooth knee cap blend
+      [0.055 * limbR, -shinLen * 0.14],
+      [0.062 * limbR, -shinLen * 0.30],  // athletic calf muscle bulge
+      [0.051 * limbR, -shinLen * 0.56],  // lower calf taper
+      [0.039 * limbR, -shinLen * 0.82],  // Achilles / ankle taper
+      [0.038 * limbR, -shinLen]
+    ], 20);
+    const shin = new THREE.Mesh(shinGeo, skinMat);
+    shin.scale.set(0.94, 1, 1.06);
     shin.castShadow = true;
     knee.add(shin);
 
+    // Ribbed cotton kickboxing ankle support wrap
     const ankleWrap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.046 * limbR, 0.043 * limbR, 0.11, 14),
+      new THREE.CylinderGeometry(0.045 * limbR, 0.042 * limbR, 0.115, 18),
       wrapMat
     );
     ankleWrap.position.y = -shinLen * 0.88;
     knee.add(ankleWrap);
 
+    // Sculpted foot
     const foot = new THREE.Group();
     foot.position.set(0, -shinLen, 0);
     knee.add(foot);
     this.joints[`foot${sideKey}`] = foot;
 
-    const footLen = 0.22 * (0.7 + 0.3 * (this.config.heightCm / 180));
+    const footLen = 0.225 * (0.7 + 0.3 * (this.config.heightCm / 180));
     const footMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.088 * limbR, footH, footLen),
+      new THREE.CapsuleGeometry(footH * 0.48, footLen - footH, 8, 12),
       skinMat
     );
-    footMesh.position.set(0, -footH * 0.45, 0.055);
+    footMesh.rotation.x = Math.PI / 2;
+    footMesh.scale.set(1.12, 1.0, 0.96);
+    footMesh.position.set(0, -footH * 0.48, 0.055);
     footMesh.castShadow = true;
     foot.add(footMesh);
 
     const sole = new THREE.Mesh(
-      new THREE.BoxGeometry(0.084 * limbR, 0.012, footLen * 0.96),
+      new THREE.BoxGeometry(0.078 * limbR, 0.012, footLen * 0.82),
       darkMat
     );
-    sole.position.set(0, -footH * 0.92, 0.055);
+    sole.position.set(0, -footH * 0.90, 0.055);
     foot.add(sole);
 
-    // 4 exact bottom-of-sole ground collision sensors (heel + toe on both feet)
+    // Exact ground-contact sensors (heel & toe)
     const heelSensor = new THREE.Object3D();
-    heelSensor.position.set(0, -footH * 0.98, 0.055 - footLen * 0.45);
+    heelSensor.position.set(0, -footH * 0.96, 0.055 - footLen * 0.44);
     foot.add(heelSensor);
 
     const toeSensor = new THREE.Object3D();
-    toeSensor.position.set(0, -footH * 0.98, 0.055 + footLen * 0.45);
+    toeSensor.position.set(0, -footH * 0.96, 0.055 + footLen * 0.44);
     foot.add(toeSensor);
 
     this.footSensors.push(heelSensor, toeSensor);
@@ -639,10 +824,6 @@ export class FighterRig {
     this.markers[`shin${sideKey}`] = shinMarker;
   }
 
-  /**
-   * Apply a pose dictionary of joint rotations and root offsets.
-   * Automatically mirrors left/right when fighter stance is 'southpaw'.
-   */
   applyPose(pose) {
     const mirror = this.config.stance === 'southpaw' ? -1 : 1;
     const j = this.joints;
@@ -701,12 +882,8 @@ export class FighterRig {
 
   /**
    * Real 3D Analytical 2-Bone IK Solver for Arm Strikes!
-   * Blends the striking arm's shoulder & elbow smoothly toward the exact 3D world-space
-   * anatomical target point on the defender (face, jaw, liver, solar plexus), using a pole
-   * direction appropriate for the strike style (straight, hook, uppercut, overhand).
-   *
-   * This guarantees that a jab aimed at the face genuinely travels straight into the defender's
-   * face/guard — regardless of height differences, crouch, or stance!
+   * Targets the glove CENTER cleanly onto worldTargetPos so leather-on-leather
+   * collision stops sit flush without overlapping.
    */
   solveArmIK(limbKey, worldTargetPos, blendWeight, poleHint = 'down') {
     if (blendWeight <= 0.001) return;
@@ -720,21 +897,19 @@ export class FighterRig {
 
     this.root.updateMatrixWorld(true);
 
-    // Save current animated pose quaternions so we can blend cleanly by blendWeight
     const origShoulderQ = shoulder.quaternion.clone();
     const origElbowQ = elbow.quaternion.clone();
 
     const L1 = this.metrics.upperArmLen;
-    const L2 = this.metrics.forearmLen + 0.14; // forearm + glove knuckle reach
+    // Distance from elbow to glove CENTER (0.092m past wrist) so glove center lands on worldTargetPos!
+    const L2 = this.metrics.forearmLen + 0.092;
 
-    // Convert world target into shoulder parent (spine) local space
     const spine = this.joints.spine;
     spine.updateMatrixWorld(true);
     const invSpineMat = _tmpMat.copy(spine.matrixWorld).invert();
     const targetInSpine = _tmpV1.copy(worldTargetPos).applyMatrix4(invSpineMat);
     const shoulderPos = shoulder.position;
 
-    // Vector from shoulder to target in spine-local space
     const toTarget = _tmpV2.subVectors(targetInSpine, shoulderPos);
     const distRaw = toTarget.length();
     if (distRaw < 0.05) return;
@@ -745,14 +920,9 @@ export class FighterRig {
 
     const dir = _tmpDir.copy(toTarget).divideScalar(distRaw);
 
-    // Law of cosines for shoulder angle alpha & elbow bend beta
     const cosAlpha = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
     const alpha = Math.acos(cosAlpha);
 
-    const cosInterior = THREE.MathUtils.clamp((L1 * L1 + L2 * L2 - dist * dist) / (2 * L1 * L2), -1, 1);
-    const elbowBend = Math.PI - Math.acos(cosInterior); // 0 = straight, PI/2 = 90deg bend
-
-    // Pole vector determines elbow plane (down for straight/uppercut, outward for hooks, high-out for overhand)
     const pole = _tmpV3;
     if (poleHint === 'hook') {
       pole.set(sign * 0.92, -0.15, 0.15).normalize();
@@ -761,32 +931,24 @@ export class FighterRig {
     } else if (poleHint === 'overhand') {
       pole.set(sign * 0.72, 0.68, -0.10).normalize();
     } else {
-      // Straight jab / cross: elbow stays tucked down and slightly out
       pole.set(sign * 0.32, -0.94, 0.05).normalize();
     }
 
-    // Orthonormal basis in the IK plane:
-    // dir = shoulder -> target
-    // bendAxis = normal to plane (dir x pole)
-    // perp = in-plane direction toward pole (bendAxis x dir)
     const bendAxis = _tmpV4.crossVectors(dir, pole);
     if (bendAxis.lengthSq() < 1e-5) bendAxis.set(1, 0, 0);
     else bendAxis.normalize();
 
     const perp = new THREE.Vector3().crossVectors(bendAxis, dir).normalize();
 
-    // Exact upper-arm direction (from shoulder to elbow) in spine space
     const upperDir = new THREE.Vector3()
       .addScaledVector(dir, Math.cos(alpha))
       .addScaledVector(perp, Math.sin(alpha))
       .normalize();
 
-    // Exact forearm direction (from elbow to target) in spine space
     const elbowLocalPos = new THREE.Vector3().copy(shoulderPos).addScaledVector(upperDir, L1);
     const clampedTarget = new THREE.Vector3().copy(shoulderPos).addScaledVector(dir, dist);
     const foreDir = new THREE.Vector3().subVectors(clampedTarget, elbowLocalPos).normalize();
 
-    // Build shoulder orientation quaternion aligning local -Y to upperDir and local +X to bendAxis
     const yAxisS = upperDir.clone().negate();
     const xAxisS = bendAxis.clone();
     const zAxisS = new THREE.Vector3().crossVectors(xAxisS, yAxisS).normalize();
@@ -795,22 +957,27 @@ export class FighterRig {
     const rotMatS = new THREE.Matrix4().makeBasis(xAxisS, yAxisS, zAxisS);
     const ikShoulderQ = _tmpQ1.setFromRotationMatrix(rotMatS);
 
-    // Elbow local rotation: since +X of shoulder is aligned with bendAxis,
-    // rotating forearm around local X bends it straight onto foreDir!
-    // Check which sign matches foreDir in shoulder-local space:
     const foreInShoulder = foreDir.clone().applyQuaternion(ikShoulderQ.clone().invert()).normalize();
     const ikElbowQ = _tmpQ2.setFromUnitVectors(_tmpDown, foreInShoulder);
 
-    // Smooth slerp from animated pose to exact IK solution!
     shoulder.quaternion.copy(origShoulderQ).slerp(ikShoulderQ, blendWeight);
     elbow.quaternion.copy(origElbowQ).slerp(ikElbowQ, blendWeight);
     this.root.updateMatrixWorld(true);
   }
 
   /**
-   * Subtle vertical pitch adjustment on kicking hip so low/body/high kicks align accurately
-   * with the defender's exact target height (even with 40cm height differences!).
+   * Subtle physical knockback on a defender's blocking arm when a strike hits their glove/forearm!
    */
+  applyGuardBlockRecoil(amount = 0) {
+    if (amount <= 0.001) return;
+    const j = this.joints;
+    // Slight backward rock in spine + tight clamp of elbows toward head as glove absorbs impact
+    j.spine.rotation.x -= amount * 0.14;
+    j.elbowL.rotation.x -= amount * 0.16;
+    j.elbowR.rotation.x -= amount * 0.16;
+    this.root.updateMatrixWorld(true);
+  }
+
   adjustKickElevation(limbKey, worldTargetPos, blendWeight) {
     if (blendWeight <= 0.01) return;
     const mirror = this.config.stance === 'southpaw';
@@ -823,21 +990,15 @@ export class FighterRig {
     this.root.updateMatrixWorld(true);
     const shinPos = shinM.getWorldPosition(_tmpV1);
     const dy = worldTargetPos.y - shinPos.y;
-    // Clamp elevation correction so kick remains anatomically graceful
     const angleDelta = THREE.MathUtils.clamp(dy * 1.15, -0.38, 0.42) * blendWeight;
-    // For roundhouse kicks abducted along +/-Z, increasing abduction lifts shin higher
     if (Math.abs(hip.rotation.z) > 0.55) {
       hip.rotation.z += sign * angleDelta;
     } else {
-      // Straight teep / knee: more negative X lifts leg higher
       hip.rotation.x -= angleDelta;
     }
     this.root.updateMatrixWorld(true);
   }
 
-  /**
-   * Returns the world position of a logical marker (taking stance mirroring into account).
-   */
   getWorldMarker(logicalKey) {
     const mirror = this.config.stance === 'southpaw';
     const lead = mirror ? 'R' : 'L';
@@ -845,6 +1006,8 @@ export class FighterRig {
     const map = {
       leadGlove: `glove${lead}`,
       rearGlove: `glove${rear}`,
+      leadGloveCenter: `gloveCenter${lead}`,
+      rearGloveCenter: `gloveCenter${rear}`,
       leadShin: `shin${lead}`,
       rearShin: `shin${rear}`,
       leadKnee: `knee${lead}`,
@@ -869,7 +1032,6 @@ export class FighterRig {
   }
 }
 
-// Cached radial glow texture for the yellow aim target spot ("gele vlek")
 let _cachedAimTex = null;
 function getAimSpotTexture() {
   if (_cachedAimTex) return _cachedAimTex;
@@ -887,7 +1049,6 @@ function getAimSpotTexture() {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle crisp crosshair dots inside the yellow spot
   ctx.strokeStyle = 'rgba(40, 26, 0, 0.55)';
   ctx.lineWidth = 3;
   ctx.beginPath();

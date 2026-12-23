@@ -6,9 +6,16 @@ import { COMBINATIONS } from './combos.js';
 import { SoundEngine } from './audio.js';
 import { startWavingFlags } from './flags.js';
 import { buildDojoEnvironment } from './dojo.js';
+import { buildArenaEnvironmentMap } from './textures.js';
 import { FighterRig } from './fighter.js';
 import { computeIdlePose, evaluateStepPoses, VfxManager } from './animations.js';
-import { solveGroundContact, detectStrikeCollision, resolveBodySeparation } from './physics.js';
+import {
+  solveGroundContact,
+  detectStrikeCollision,
+  resolveBodySeparation,
+  resolvePhysicalStrikeTarget,
+  resolveGloveDepenetration
+} from './physics.js';
 
 // =========================================================================
 // PALETTES & FIGHTER PRESETS
@@ -126,6 +133,9 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 container.appendChild(renderer.domElement);
+
+// Arena studio PMREM environment map for rich PBR reflections on leather gloves, skin & ring metal
+scene.environment = buildArenaEnvironmentMap(renderer);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -822,28 +832,35 @@ function updateHudForStep(step, showImpactBadge, detectedZone = null) {
 }
 
 /**
- * Computes the exact 3D IK aim point on the defender's target, backed off slightly along the
- * incoming strike line so knuckles kiss the surface / guard cleanly without mesh clipping!
+ * Applies physical IK aiming + swept-sphere guard/body stop + post-IK glove depenetration
+ * so boxing gloves physically collide leather-on-leather and NEVER pass through gloves or forearms!
  */
-function computeSurfaceAimPoint(step) {
-  defender.root.updateMatrixWorld(true);
-  attacker.root.updateMatrixWorld(true);
-
-  _aimTarget.copy(defender.getWorldMarker(step.target));
-
-  // Get attacker shoulder center to calculate incoming direction
-  attacker.joints.spine.getWorldPosition(_attackerShoulderPos);
-  _attackerShoulderPos.y += 0.35;
-
-  _aimBackOff.subVectors(_attackerShoulderPos, _aimTarget);
-  if (_aimBackOff.lengthSq() > 1e-5) {
-    _aimBackOff.normalize();
-    // Stop knuckles cleanly on guard (0.12m front of face) or flush on skin surface (0.04m)
-    const clearance = step.impact === 'block' ? 0.12 : 0.04;
-    _aimTarget.addScaledVector(_aimBackOff, clearance);
+function applyPhysicalStrikeAndDepenetration(step, meta, ikWeight, guardRecoilAmount) {
+  // Subtle physical knockback on defender's blocking arms right after a blocked strike
+  if (guardRecoilAmount > 0.001) {
+    defender.applyGuardBlockRecoil(guardRecoilAmount);
   }
-  return _aimTarget;
+
+  let leadPole = 'straight';
+  let rearPole = 'straight';
+
+  if (ikWeight > 0.01 && step.impact !== 'evade') {
+    if (meta.useArmIK) {
+      const { targetPos } = resolvePhysicalStrikeTarget(attacker, defender, step);
+      attacker.solveArmIK(step.limb, targetPos, ikWeight, meta.poleHint);
+      if (step.limb === 'leadGlove') leadPole = meta.poleHint;
+      else rearPole = meta.poleHint;
+    } else if (meta.isKick) {
+      const kickAim = defender.getWorldMarker(step.target);
+      attacker.adjustKickElevation(step.limb, kickAim, ikWeight);
+    }
+  }
+
+  // Always enforce glove-vs-glove, glove-vs-forearm, and glove-vs-head depenetration!
+  resolveGloveDepenetration(attacker, defender, leadPole, rearPole);
 }
+
+let guardBlockRecoil = 0;
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -853,6 +870,9 @@ function animate(now) {
 
   if (state.impactFlash > 0) {
     state.impactFlash = Math.max(0, state.impactFlash - dt * 3.5);
+  }
+  if (guardBlockRecoil > 0) {
+    guardBlockRecoil = Math.max(0, guardBlockRecoil - dt * 4.2);
   }
 
   // Subtle background heavy bag sway
@@ -876,6 +896,7 @@ function animate(now) {
       solveGroundContact(attacker, false);
       solveGroundContact(defender, false);
       resolveBodySeparation(attacker, defender);
+      resolveGloveDepenetration(attacker, defender);
       defender.setActiveAimSpot(null);
       vfx.clearTrail();
 
@@ -908,20 +929,11 @@ function animate(now) {
       solveGroundContact(attacker, isAirborneLeap);
       solveGroundContact(defender, false);
 
-      // 3. Body-to-Body Torso Collision Separation (prevents clipping through opponent!)
+      // 3. Body-to-Body Torso Collision Separation
       resolveBodySeparation(attacker, defender);
 
-      // 4. Real 3D Analytical 2-Bone IK Target Aiming!
-      //    Drives the attacking fist straight toward the defender's face/jaw/liver/body,
-      //    and adjusts kick elevation for height differences!
-      if (ikWeight > 0.01 && step.impact !== 'evade') {
-        const aimWorld = computeSurfaceAimPoint(step);
-        if (meta.useArmIK) {
-          attacker.solveArmIK(step.limb, aimWorld, ikWeight, meta.poleHint);
-        } else if (meta.isKick) {
-          attacker.adjustKickElevation(step.limb, aimWorld, ikWeight);
-        }
-      }
+      // 4. Swept-Sphere Physical IK Aiming + Non-Penetrating Glove/Arm Collision Stop!
+      applyPhysicalStrikeAndDepenetration(step, meta, ikWeight, guardBlockRecoil);
 
       // Re-verify ground contact after IK/separation so planted foot stays flush on the mat
       solveGroundContact(attacker, isAirborneLeap);
@@ -929,7 +941,7 @@ function animate(now) {
 
       updateStepHighlight(state.stepIndex);
 
-      // 5. Show glowing yellow aim spot ("gele vlek") on defender's exact anatomical target!
+      // 5. Show glowing yellow aim spot ("gele vlek") on defender's intended target
       if (state.aimSpotsEnabled && step.impact !== 'evade' && u < 0.85) {
         defender.setActiveAimSpot(step.target, timeSec, state.impactFlash);
       } else {
@@ -951,10 +963,9 @@ function animate(now) {
         updateHudForStep(step, false, null);
       }
 
-      // 8. Real-Time 3D Collision Detection (Sphere & Capsule Hitbox Intersection!)
+      // 8. Real-Time 3D Collision Detection (Glove-vs-Glove, Glove-vs-Forearm, Limb-vs-Body!)
       if (state.impactFiredForStep !== state.stepIndex && u >= 0.24 && u <= 0.65) {
         const col = detectStrikeCollision(attacker, defender, step);
-        // Trigger on actual 3D geometry contact (or at peak u=0.50 for evades / extreme distance mismatch)
         const triggerByContact = col.hit;
         const triggerFallback = u >= 0.50 && (step.impact === 'evade' || col.minDistance < 0.42);
 
@@ -964,7 +975,13 @@ function animate(now) {
           state.collisionZone = col.hit ? col.zone : null;
           state.impactFlash = step.impact === 'evade' ? 0 : 1.0;
 
-          const soundKind = (col.hit && col.zone === 'guard' && step.impact === 'block') ? 'block' : step.impact;
+          // If the strike physically hit the defender's glove/forearm guard, treat impact as a leather block!
+          const hitGuardPhysically = col.hit && col.zone === 'guard';
+          if (hitGuardPhysically) {
+            guardBlockRecoil = Math.min(1.0, (0.45 + state.intensity * 0.65) * Math.sqrt(weightRatio));
+          }
+
+          const soundKind = hitGuardPhysically ? 'block' : step.impact;
           sound.playImpact(soundKind, state.intensity, attacker.metrics.massKg);
 
           const contactPos = col.contactPoint || defender.getWorldMarker(step.target);
@@ -998,9 +1015,8 @@ function animate(now) {
       }
     }
   } else {
-    // Idle or Paused in mid-strike!
+    // Idle or Paused in mid-strike
     if (state.stepProgress > 0 && state.stepProgress < 1) {
-      // Keep current frozen frame nicely grounded with IK & aim spot visible while paused!
       const step = combo.steps[state.stepIndex];
       const u = state.stepProgress;
       const { attackerPose, defenderPose, meta, ikWeight } = evaluateStepPoses(step, u, timeSec, {
@@ -1013,11 +1029,7 @@ function animate(now) {
       solveGroundContact(attacker, meta.allowAirborne && u > 0.30 && u < 0.68);
       solveGroundContact(defender, false);
       resolveBodySeparation(attacker, defender);
-      if (ikWeight > 0.01 && step.impact !== 'evade') {
-        const aimWorld = computeSurfaceAimPoint(step);
-        if (meta.useArmIK) attacker.solveArmIK(step.limb, aimWorld, ikWeight, meta.poleHint);
-        else if (meta.isKick) attacker.adjustKickElevation(step.limb, aimWorld, ikWeight);
-      }
+      applyPhysicalStrikeAndDepenetration(step, meta, ikWeight, 0);
       solveGroundContact(attacker, meta.allowAirborne && u > 0.30 && u < 0.68);
       solveGroundContact(defender, false);
       if (state.aimSpotsEnabled && step.impact !== 'evade') {
@@ -1026,14 +1038,13 @@ function animate(now) {
         defender.setActiveAimSpot(null);
       }
     } else {
-      // Lively idle stance — strictly grounded on Y = 0!
       attacker.applyPose(computeIdlePose(timeSec, 0));
       defender.applyPose(computeIdlePose(timeSec, 1.8));
       solveGroundContact(attacker, false);
       solveGroundContact(defender, false);
       resolveBodySeparation(attacker, defender);
+      resolveGloveDepenetration(attacker, defender);
 
-      // If Aim Spots are ON and user hovers a step (or looks at step 1), preview the yellow spot!
       if (state.aimSpotsEnabled && state.activeTab === 'dojo') {
         const previewIdx = state.hoveredStepIndex >= 0 ? state.hoveredStepIndex : 0;
         const previewStep = combo.steps[previewIdx];

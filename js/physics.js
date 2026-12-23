@@ -1,26 +1,30 @@
 import * as THREE from 'three';
 
 /**
- * Real-time 3D Collision & Grounding Physics Engine for Combo Fighter.
+ * Real-time 3D Collision, Swept-Sphere Guard Blocking, Depenetration & Grounding Engine (v3).
  *
- * Provides:
- * 1. Exact 3D Ground Plane (Y = 0) foot collision & grounding so feet never sink through the ring mat.
- * 2. Anatomical 3D Sphere / Capsule colliders for both fighters (gloves, forearms, head, torso, liver, thighs, shins).
- * 3. Strike-vs-Guard and Strike-vs-Body 3D intersection tests returning exact world contact points & penetration depth.
- * 4. Fighter-vs-Fighter torso separation to prevent body overlap / clipping.
+ * Guarantees:
+ * 1. Exact Y = 0 floor contact so feet never sink through the ring canvas.
+ * 2. Swept-Sphere strike path resolution: if a punch aimed at the face encounters the
+ *    defender's boxing glove or forearm first, the punch physically stops flush leather-on-leather
+ *    against the guard instead of sliding through!
+ * 3. Post-IK multi-iteration glove-vs-glove, glove-vs-forearm, and glove-vs-head depenetration
+ *    so gloves NEVER pass through each other or through arms during any pose or transition.
+ * 4. Fighter-vs-fighter torso separation preventing body overlap.
  */
+
+export const GLOVE_RADIUS = 0.099;
+export const FOREARM_RADIUS = 0.055;
 
 const _vA = new THREE.Vector3();
 const _vB = new THREE.Vector3();
-const _vC = new THREE.Vector3();
 const _vD = new THREE.Vector3();
 const _closest = new THREE.Vector3();
 const _ab = new THREE.Vector3();
 const _ap = new THREE.Vector3();
+const _segDir = new THREE.Vector3();
+const _samplePt = new THREE.Vector3();
 
-/**
- * Closest point on segment AB to point P.
- */
 function closestPointOnSegment(p, a, b, out) {
   _ab.subVectors(b, a);
   const lenSq = _ab.lengthSq();
@@ -30,9 +34,6 @@ function closestPointOnSegment(p, a, b, out) {
   return out.copy(a).addScaledVector(_ab, t);
 }
 
-/**
- * Sphere vs Sphere intersection test.
- */
 export function testSphereSphere(centerA, rA, centerB, rB) {
   const dist = centerA.distanceTo(centerB);
   const sumR = rA + rB;
@@ -47,19 +48,55 @@ export function testSphereSphere(centerA, rA, centerB, rB) {
   return { hit: false, distance: dist, penetration: 0 };
 }
 
-/**
- * Sphere vs Capsule (segment AB with radius rCap) intersection test.
- */
 export function testSphereCapsule(centerS, rS, capA, capB, rCap) {
   closestPointOnSegment(centerS, capA, capB, _closest);
   return testSphereSphere(centerS, rS, _closest, rCap);
 }
 
 /**
+ * Exact earliest intersection parameter t in [0, 1] of a moving sphere (start -> end, radius rMoving)
+ * against a stationary sphere (center, rStatic). Returns null if no hit along the forward sweep.
+ */
+function sweepSphereVsSphere(start, end, rMoving, center, rStatic) {
+  const R = rMoving + rStatic;
+  _segDir.subVectors(end, start);
+  const a = _segDir.dot(_segDir);
+  if (a < 1e-8) return null;
+
+  _ap.subVectors(start, center);
+  const c = _ap.dot(_ap) - R * R;
+  if (c <= 0) {
+    // Already touching at start
+    return 0;
+  }
+  const b = 2 * _ap.dot(_segDir);
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return null;
+
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  if (t >= 0 && t <= 1) return t;
+  return null;
+}
+
+/**
+ * Sweeps a moving sphere (start -> end, rMoving) against a forearm/limb capsule (capA -> capB, rCap).
+ * Samples dense spheres along the capsule segment for rock-solid earliest t in [0, 1].
+ */
+function sweepSphereVsCapsule(start, end, rMoving, capA, capB, rCap) {
+  let bestT = null;
+  const steps = 6;
+  for (let i = 0; i <= steps; i++) {
+    _samplePt.lerpVectors(capA, capB, i / steps);
+    const t = sweepSphereVsSphere(start, end, rMoving, _samplePt, rCap);
+    if (t !== null && (bestT === null || t < bestT)) {
+      bestT = t;
+    }
+  }
+  return bestT;
+}
+
+/**
  * Ground Plane Collision Solver (Y = 0 is the ring canvas surface).
- * Measures the exact lowest world-space Y across all heel/toe/sole sensors of BOTH feet.
- * - Never lets feet penetrate below Y = 0.002.
- * - Keeps standing foot flush on the canvas unless the fighter is explicitly airborne (e.g. Gazelle leap).
  */
 export function solveGroundContact(fighter, allowAirborne = false) {
   fighter.root.updateMatrixWorld(true);
@@ -72,14 +109,12 @@ export function solveGroundContact(fighter, allowAirborne = false) {
     if (_vA.y < minY) minY = _vA.y;
   }
 
-  const floorY = 0.003; // tiny epsilon above canvas prevents z-fighting with mat
+  const floorY = 0.003;
   let liftY = 0;
 
   if (minY < floorY) {
-    // Hard floor collision: push pelvis straight up so foot rests cleanly ON top of the mat
     liftY = floorY - minY;
   } else if (!allowAirborne && minY > floorY && minY < 0.28) {
-    // Grounding snap: keep planted foot solidly on the floor instead of hovering
     liftY = floorY - minY;
   }
 
@@ -92,6 +127,7 @@ export function solveGroundContact(fighter, allowAirborne = false) {
 
 /**
  * Builds live world-space hurtboxes & guard colliders for a fighter on the current frame.
+ * Uses exact `gloveCenterL/R` sphere centers matching the rendered boxing gloves!
  */
 export function extractFighterColliders(fighter) {
   fighter.root.updateMatrixWorld(true);
@@ -107,27 +143,23 @@ export function extractFighterColliders(fighter) {
   const lead = fighter.config.stance === 'southpaw' ? 'R' : 'L';
   const rear = fighter.config.stance === 'southpaw' ? 'L' : 'R';
 
-  // Head collider
   const headCenter = new THREE.Vector3();
   getP('headCenter', headCenter);
-  const headR = fighter.metrics.headR * 1.12;
+  const headR = fighter.metrics.headR * 1.06;
 
-  // Torso capsule (pelvis to upper chest)
   const torsoBot = new THREE.Vector3();
   const torsoTop = new THREE.Vector3();
   fighter.joints.pelvis.getWorldPosition(torsoBot);
   fighter.joints.neck.getWorldPosition(torsoTop);
   torsoTop.y -= 0.06;
-  const torsoR = 0.165 * (fighter.metrics.torsoW || 1.0);
+  const torsoR = 0.155 * (fighter.metrics.torsoW || 1.0);
 
-  // Specific anatomical target spheres
   const liverCenter = new THREE.Vector3();
   getP('liver', liverCenter);
 
   const solarCenter = new THREE.Vector3();
   getP('body', solarCenter);
 
-  // Lead & Rear Thigh capsules
   const leadHip = new THREE.Vector3();
   const leadKnee = new THREE.Vector3();
   fighter.joints[`hip${lead}`].getWorldPosition(leadHip);
@@ -138,15 +170,14 @@ export function extractFighterColliders(fighter) {
   fighter.joints[`hip${rear}`].getWorldPosition(rearHip);
   fighter.joints[`knee${rear}`].getWorldPosition(rearKnee);
 
-  // Guard colliders (both boxing gloves + forearms)
   const leadGlove = new THREE.Vector3();
   const leadElbow = new THREE.Vector3();
-  getP(`glove${lead}`, leadGlove);
+  getP(`gloveCenter${lead}`, leadGlove);
   fighter.joints[`elbow${lead}`].getWorldPosition(leadElbow);
 
   const rearGlove = new THREE.Vector3();
   const rearElbow = new THREE.Vector3();
-  getP(`glove${rear}`, rearGlove);
+  getP(`gloveCenter${rear}`, rearGlove);
   fighter.joints[`elbow${rear}`].getWorldPosition(rearElbow);
 
   return {
@@ -157,18 +188,18 @@ export function extractFighterColliders(fighter) {
     leadThigh: { a: leadHip, b: leadKnee, radius: 0.088 * rScale },
     rearThigh: { a: rearHip, b: rearKnee, radius: 0.088 * rScale },
     guardGloves: [
-      { center: leadGlove, radius: 0.105 },
-      { center: rearGlove, radius: 0.105 }
+      { center: leadGlove, radius: GLOVE_RADIUS },
+      { center: rearGlove, radius: GLOVE_RADIUS }
     ],
     guardForearms: [
-      { a: leadElbow, b: leadGlove, radius: 0.056 * rScale },
-      { a: rearElbow, b: rearGlove, radius: 0.056 * rScale }
+      { a: leadElbow, b: leadGlove, radius: FOREARM_RADIUS * rScale },
+      { a: rearElbow, b: rearGlove, radius: FOREARM_RADIUS * rScale }
     ]
   };
 }
 
 /**
- * Extracts the attacker's active weapon collider (glove sphere, shin capsule, or knee sphere).
+ * Extracts the attacker's active weapon collider.
  */
 export function extractWeaponCollider(attacker, limbKey) {
   attacker.root.updateMatrixWorld(true);
@@ -179,8 +210,9 @@ export function extractWeaponCollider(attacker, limbKey) {
   if (limbKey === 'leadGlove' || limbKey === 'rearGlove') {
     const side = limbKey === 'leadGlove' ? lead : rear;
     const center = new THREE.Vector3();
-    attacker.markers[`glove${side}`].getWorldPosition(center);
-    return { type: 'sphere', center, radius: 0.095 };
+    const marker = attacker.markers[`gloveCenter${side}`] || attacker.markers[`glove${side}`];
+    marker.getWorldPosition(center);
+    return { type: 'sphere', center, radius: GLOVE_RADIUS };
   }
 
   if (limbKey === 'leadKnee' || limbKey === 'rearKnee') {
@@ -190,7 +222,6 @@ export function extractWeaponCollider(attacker, limbKey) {
     return { type: 'sphere', center, radius: 0.085 };
   }
 
-  // Kicks: shin/foot sphere centered at shin impact marker + capsule from knee to shin
   const side = limbKey === 'leadShin' ? lead : rear;
   const center = new THREE.Vector3();
   attacker.markers[`shin${side}`].getWorldPosition(center);
@@ -200,17 +231,182 @@ export function extractWeaponCollider(attacker, limbKey) {
 }
 
 /**
+ * SWEPT-SPHERE PHYSICAL STRIKE TARGET RESOLVER (v3):
+ *
+ * Traces the attacking boxing glove (sphere of radius GLOVE_RADIUS) along the straight
+ * trajectory from the attacker's shoulder toward the defender's anatomical target.
+ *
+ * - If the defender's boxing glove or forearm is in the way (e.g., high guard vs face jab!),
+ *   the strike target is PHYSICALLY STOPPED right on the outer leather surface of the defender's
+ *   glove or forearm! The red glove will visibly collide with the blue glove and NEVER slide through it.
+ * - If the path to the anatomical target is open, the strike stops cleanly on the outer surface
+ *   of the defender's face/jaw/liver/torso without sinking inside the head or body!
+ *
+ * Returns: { targetPos: THREE.Vector3, blockedBy: 'guard' | 'head' | 'body' | null }
+ */
+export function resolvePhysicalStrikeTarget(attacker, defender, step) {
+  attacker.root.updateMatrixWorld(true);
+  defender.root.updateMatrixWorld(true);
+
+  const mirror = attacker.config.stance === 'southpaw';
+  const side = step.limb === 'leadGlove' ? (mirror ? 'R' : 'L') : (mirror ? 'L' : 'R');
+
+  const start = new THREE.Vector3();
+  attacker.joints[`shoulder${side}`].getWorldPosition(start);
+
+  // Intended anatomical target on defender (e.g. face/chin, jaw, liver, solar plexus)
+  const rawEnd = defender.getWorldMarker(step.target);
+
+  // For hooks, approach from the striker's outside hip/side in world space
+  // (Attacker faces +X: Orthodox left side is -Z, right side is +Z!)
+  const sweepStart = start.clone();
+  if (step.strike === 'lead_hook' || step.strike === 'gazelle_hook') {
+    sweepStart.z += mirror ? 0.34 : -0.34;
+  } else if (step.strike === 'liver_hook') {
+    sweepStart.z += mirror ? 0.36 : -0.36;
+    sweepStart.y -= 0.24; // true shovel hook scoops upward from hip height under the raised elbow!
+  } else if (step.strike === 'rear_body_hook') {
+    sweepStart.z += mirror ? -0.36 : 0.36;
+    sweepStart.y -= 0.24;
+  }
+
+  const def = extractFighterColliders(defender);
+
+  let earliestT = 1.0;
+  let blockedBy = null;
+
+  // 1. Always check defender's boxing gloves & forearms along the strike path!
+  //    Even if the jab aims at the face, hitting a raised guard glove physically blocks it!
+  for (const g of def.guardGloves) {
+    const t = sweepSphereVsSphere(sweepStart, rawEnd, GLOVE_RADIUS, g.center, g.radius);
+    if (t !== null && t < earliestT) {
+      earliestT = t;
+      blockedBy = 'guard';
+    }
+  }
+  for (const fa of def.guardForearms) {
+    const t = sweepSphereVsCapsule(sweepStart, rawEnd, GLOVE_RADIUS, fa.a, fa.b, fa.radius);
+    if (t !== null && t < earliestT) {
+      earliestT = t;
+      blockedBy = 'guard';
+    }
+  }
+
+  // 2. Check defender's head sphere (prevents punch from penetrating inside skull)
+  const tHead = sweepSphereVsSphere(sweepStart, rawEnd, GLOVE_RADIUS, def.head.center, def.head.radius);
+  if (tHead !== null && tHead < earliestT) {
+    earliestT = tHead;
+    blockedBy = 'head';
+  }
+
+  // 3. Check defender's torso capsule for body/liver shots (prevents punch from going inside chest)
+  if (step.target === 'liver' || step.target === 'body') {
+    const tTorso = sweepSphereVsCapsule(sweepStart, rawEnd, GLOVE_RADIUS, def.torso.a, def.torso.b, def.torso.radius);
+    if (tTorso !== null && tTorso < earliestT) {
+      earliestT = tTorso;
+      blockedBy = step.target;
+    }
+  }
+
+  // Compute exact non-penetrating glove CENTER position along the sweep line!
+  const targetPos = new THREE.Vector3().lerpVectors(sweepStart, rawEnd, earliestT);
+
+  // Small 2mm outward clearance if blocked so leather surfaces kiss crisply without z-fighting
+  if (blockedBy) {
+    const backDir = new THREE.Vector3().subVectors(sweepStart, rawEnd);
+    if (backDir.lengthSq() > 1e-6) {
+      backDir.normalize();
+      targetPos.addScaledVector(backDir, 0.004);
+    }
+  }
+
+  return { targetPos, blockedBy };
+}
+
+/**
+ * POST-IK PHYSICAL GLOVE DEPENETRATION (v3):
+ * Checks BOTH of the attacker's boxing gloves against BOTH of the defender's boxing gloves,
+ * forearms, and head. If any overlap remains (e.g. during windup, retraction, or close guard),
+ * pushes the offending glove cleanly outside the collider surface along the exact normal and
+ * re-solves the arm via IK so gloves NEVER slide through each other or through arms!
+ */
+export function resolveGloveDepenetration(attacker, defender, poleHintForLead = 'straight', poleHintForRear = 'straight') {
+  const def = extractFighterColliders(defender);
+  const mirror = attacker.config.stance === 'southpaw';
+  const leadSide = mirror ? 'R' : 'L';
+  const rearSide = mirror ? 'L' : 'R';
+
+  const glovesToCheck = [
+    { limbKey: 'leadGlove', side: leadSide, pole: poleHintForLead },
+    { limbKey: 'rearGlove', side: rearSide, pole: poleHintForRear }
+  ];
+
+  // Obstacles: defender's 2 gloves, 2 forearms, and head
+  const sphereObstacles = [
+    ...def.guardGloves,
+    def.head
+  ];
+  const capsuleObstacles = [
+    ...def.guardForearms,
+    def.torso
+  ];
+
+  for (let iter = 0; iter < 3; iter++) {
+    let anyAdjusted = false;
+    attacker.root.updateMatrixWorld(true);
+
+    for (const gInfo of glovesToCheck) {
+      const centerMarker = attacker.markers[`gloveCenter${gInfo.side}`];
+      if (!centerMarker) continue;
+
+      const gPos = new THREE.Vector3();
+      centerMarker.getWorldPosition(gPos);
+
+      const totalPush = new THREE.Vector3();
+      let maxPen = 0;
+
+      // Direction from defender back toward attacker (world -X)
+      const attackerRootPos = attacker.root.position;
+      const defenderRootPos = defender.root.position;
+      const backToAttacker = new THREE.Vector3().subVectors(attackerRootPos, defenderRootPos);
+      backToAttacker.y = 0;
+      if (backToAttacker.lengthSq() > 1e-6) backToAttacker.normalize();
+      else backToAttacker.set(-1, 0, 0);
+
+      const accumulatePush = (res) => {
+        if (!res.hit || res.penetration <= 0.002) return;
+        const pushDir = res.normal.clone();
+        // Never allow depenetration to push an attacking glove deeper INTO the defender's guard!
+        if (pushDir.dot(backToAttacker) < 0.15) {
+          pushDir.addScaledVector(backToAttacker, 0.85).normalize();
+        }
+        totalPush.addScaledVector(pushDir, res.penetration + 0.008);
+        if (res.penetration > maxPen) maxPen = res.penetration;
+      };
+
+      for (const ob of sphereObstacles) {
+        accumulatePush(testSphereSphere(gPos, GLOVE_RADIUS, ob.center, ob.radius));
+      }
+
+      for (const cap of capsuleObstacles) {
+        accumulatePush(testSphereCapsule(gPos, GLOVE_RADIUS, cap.a, cap.b, cap.radius));
+      }
+
+      if (maxPen > 0.002) {
+        const resolvedCenter = gPos.add(totalPush);
+        attacker.solveArmIK(gInfo.limbKey, resolvedCenter, 1.0, gInfo.pole);
+        anyAdjusted = true;
+      }
+    }
+
+    if (!anyAdjusted) break;
+  }
+}
+
+/**
  * Runs real 3D collision detection between the attacker's active striking limb
  * and the defender's guard & anatomical hurtboxes.
- *
- * Returns:
- * {
- *   hit: boolean,
- *   zone: 'guard' | 'head' | 'liver' | 'body' | 'leadThigh' | 'torso' | null,
- *   contactPoint: THREE.Vector3 | null,
- *   penetration: number,
- *   minDistance: number
- * }
+ * Includes a tiny 1.5cm contact-touch tolerance so flush leather-on-leather stops still register crisp contact!
  */
 export function detectStrikeCollision(attacker, defender, step) {
   if (!step || step.impact === 'evade') {
@@ -220,59 +416,52 @@ export function detectStrikeCollision(attacker, defender, step) {
   const weapon = extractWeaponCollider(attacker, step.limb);
   const def = extractFighterColliders(defender);
   const wPos = weapon.center;
-  const wR = weapon.radius;
+  const wR = weapon.radius + 0.014; // contact kiss margin so non-penetrating stops register cleanly!
 
-  // 1. Check defender's target hurtbox directly first or guard depending on strike geometry
   const candidates = [];
 
-  // Test Guard (gloves & forearms) — only intercepts upper/mid strikes if actually in the way!
-  if (step.target === 'head' || step.target === 'body' || step.target === 'liver') {
+  // Guard gloves & forearms ALWAYS checked first for upper/mid strikes — a face jab hitting a glove = GUARD!
+  if (step.target === 'head' || step.target === 'jawRight' || step.target === 'jawLeft' || step.target === 'body' || step.target === 'liver') {
     for (const g of def.guardGloves) {
       const res = testSphereSphere(wPos, wR, g.center, g.radius);
       if (res.hit) {
-        candidates.push({ zone: 'guard', priority: step.impact === 'block' ? 0 : 2, ...res });
+        candidates.push({ zone: 'guard', priority: 0, ...res });
       }
     }
     for (const fa of def.guardForearms) {
       const res = testSphereCapsule(wPos, wR, fa.a, fa.b, fa.radius);
       if (res.hit) {
-        candidates.push({ zone: 'guard', priority: step.impact === 'block' ? 0 : 3, ...res });
+        candidates.push({ zone: 'guard', priority: 0, ...res });
       }
     }
   }
 
-  // Test Head
   const headRes = testSphereSphere(wPos, wR, def.head.center, def.head.radius);
   if (headRes.hit) {
-    candidates.push({ zone: 'head', priority: step.target === 'head' ? 1 : 4, ...headRes });
+    candidates.push({ zone: 'head', priority: 1, ...headRes });
   }
 
-  // Test Liver
   const liverRes = testSphereSphere(wPos, wR, def.liver.center, def.liver.radius);
   if (liverRes.hit) {
-    candidates.push({ zone: 'liver', priority: step.target === 'liver' ? 1 : 4, ...liverRes });
+    candidates.push({ zone: 'liver', priority: 1, ...liverRes });
   }
 
-  // Test Solar Plexus / Body
   const bodyRes = testSphereSphere(wPos, wR, def.body.center, def.body.radius);
   if (bodyRes.hit) {
-    candidates.push({ zone: 'body', priority: step.target === 'body' ? 1 : 4, ...bodyRes });
+    candidates.push({ zone: 'body', priority: 1, ...bodyRes });
   }
 
-  // Test Lead Thigh (Low kicks)
   const thighRes = testSphereCapsule(wPos, wR, def.leadThigh.a, def.leadThigh.b, def.leadThigh.radius);
   if (thighRes.hit) {
-    candidates.push({ zone: 'leadThigh', priority: step.target === 'leadThigh' ? 1 : 4, ...thighRes });
+    candidates.push({ zone: 'leadThigh', priority: 1, ...thighRes });
   }
 
-  // Fallback general torso capsule
   const torsoRes = testSphereCapsule(wPos, wR, def.torso.a, def.torso.b, def.torso.radius);
   if (torsoRes.hit) {
-    candidates.push({ zone: 'torso', priority: 5, ...torsoRes });
+    candidates.push({ zone: 'torso', priority: 2, ...torsoRes });
   }
 
   if (candidates.length > 0) {
-    // Pick highest-priority / deepest real collision
     candidates.sort((a, b) => (a.priority - b.priority) || (b.penetration - a.penetration));
     const best = candidates[0];
     return {
@@ -284,7 +473,6 @@ export function detectStrikeCollision(attacker, defender, step) {
     };
   }
 
-  // Return closest distance to intended target for telemetry/debugging
   const targetPos = defender.getWorldMarker(step.target);
   return {
     hit: false,
@@ -297,8 +485,6 @@ export function detectStrikeCollision(attacker, defender, step) {
 
 /**
  * Prevents the two fighters' torsos from clipping through each other.
- * If their torso centers come closer than combined torso radii + clearance,
- * smoothly pushes the defender slightly back along X.
  */
 export function resolveBodySeparation(attacker, defender) {
   attacker.root.updateMatrixWorld(true);
@@ -311,10 +497,9 @@ export function resolveBodySeparation(attacker, defender) {
   const dz = _vB.z - _vA.z;
   const horizDist = Math.hypot(dx, dz);
 
-  const minSep = (0.20 * (attacker.metrics.torsoW || 1)) + (0.20 * (defender.metrics.torsoW || 1)) + 0.14;
+  const minSep = (0.20 * (attacker.metrics.torsoW || 1)) + (0.20 * (defender.metrics.torsoW || 1)) + 0.16;
   if (horizDist < minSep && horizDist > 1e-4) {
     const push = minSep - horizDist;
-    // Push defender backward in local -Z (which is +X in world)
     defender.joints.pelvis.position.z -= push * 0.75;
     attacker.joints.pelvis.position.z -= push * 0.25;
     attacker.root.updateMatrixWorld(true);

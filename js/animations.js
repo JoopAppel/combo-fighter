@@ -516,10 +516,10 @@ const REACTION_POSES = {
     pelvisRot: [0.05, -0.36, 0],
     spineRot: [0.12, -0.04, 0],
     headRot: [0.18, 0.36, 0],
-    leadShoulder: [-1.34, -0.18, 0.10],
-    leadElbow: [-2.18, 0.32, 0.28],
-    rearShoulder: [-1.32, 0.18, -0.10],
-    rearElbow: [-2.22, -0.32, -0.28]
+    leadShoulder: [-1.56, -0.16, 0.12],
+    leadElbow: [-2.12, 0.30, 0.28],
+    rearShoulder: [-1.54, 0.16, -0.12],
+    rearElbow: [-2.16, -0.30, -0.28]
   },
   guard_center: {
     pelvisPos: [0, -0.06, -0.05],
@@ -747,16 +747,24 @@ export function evaluateStepPoses(step, u, timeSec, opts) {
       defenderPose = blendPoses(scaledReact, idleD, easeInOutQuad((u - 0.78) / 0.22));
     }
   } else if (step.reaction && step.reaction !== 'none') {
+    // Before a clean liver/body shot lands, the defender's guard is still high from the head setup
+    // so the liver & ribs are genuinely open underneath the raised elbow!
+    const preImpactPose = (step.target === 'liver' || step.strike === 'liver_hook')
+      ? blendPoses(idleD, REACTION_POSES.guard_high, u < 0.25 ? easeOutCubic(u / 0.25) : 1.0)
+      : idleD;
+
     // Impact recoil starts at exact 3D collision moment `collisionU` (if triggered!)
     if (collisionU !== null && u >= collisionU) {
       const elapsed = u - collisionU;
       if (elapsed < 0.16) {
-        defenderPose = blendPoses(idleD, scaledReact, easeOutCubic(elapsed / 0.16));
+        defenderPose = blendPoses(preImpactPose, scaledReact, easeOutCubic(elapsed / 0.16));
       } else if (u < 0.78) {
         defenderPose = scaledReact;
       } else {
         defenderPose = blendPoses(scaledReact, idleD, easeInOutQuad((u - 0.78) / 0.22));
       }
+    } else {
+      defenderPose = preImpactPose;
     }
   }
 
