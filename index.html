@@ -75,6 +75,7 @@
       </nav>
 
       <div class="topbar-actions">
+        <button id="btn-aim-spots" class="chip-btn active-yellow" type="button">🎯 <span id="lbl-aim-spots">Mikpunten AAN</span></button>
         <button id="btn-mirror" class="chip-btn" type="button">🪞 <span id="lbl-mirror">Spiegel</span></button>
         <button id="btn-trails" class="chip-btn active" type="button">✨ <span id="lbl-trails">Trails Aan</span></button>
         <button id="btn-sfx" class="chip-btn active" type="button">🔊 <span id="lbl-sfx">Geluid Aan</span></button>
@@ -105,6 +106,7 @@
           <div class="active-strike-box">
             <div id="hud-strike-name" class="active-strike-name">Klaar in gevechtshouding</div>
             <div id="hud-reaction-line" class="active-reaction-line"></div>
+            <div id="hud-target-line" class="active-target-line"></div>
           </div>
           <div id="hud-orbit-hint" class="orbit-hint">Sleep om te draaien • Scroll om te zoomen</div>
         </div>
@@ -153,7 +155,7 @@
           <div id="steps-timeline" class="steps-timeline"></div>
         </div>
 
-        <!-- Sliders: Intensity, Speed, Stance -->
+        <!-- Sliders: Intensity, Ultra Slow-Mo Speed, Aim Targets & Stance -->
         <div class="panel-section">
           <div class="slider-block">
             <div class="slider-header">
@@ -168,7 +170,21 @@
               <span id="lbl-speed">Afspeelsnelheid</span>
               <span id="val-speed" class="slider-val">1.00×</span>
             </div>
-            <input id="slider-speed" type="range" min="0.25" max="1.5" step="0.05" value="1.0" />
+            <input id="slider-speed" type="range" min="0.05" max="1.5" step="0.05" value="1.0" />
+            <div class="speed-presets" id="speed-presets">
+              <button class="speed-preset-btn" data-speed="0.10" type="button">0.10×</button>
+              <button class="speed-preset-btn" data-speed="0.25" type="button">0.25×</button>
+              <button class="speed-preset-btn" data-speed="0.50" type="button">0.50×</button>
+              <button class="speed-preset-btn active" data-speed="1.00" type="button">1.00×</button>
+            </div>
+          </div>
+
+          <div class="aim-toggle-row">
+            <label class="checkbox-toggle" for="chk-aim-spots">
+              <input id="chk-aim-spots" type="checkbox" checked />
+              <span class="aim-dot" aria-hidden="true"></span>
+              <span id="lbl-chk-aim-spots">Laat mikpunten zien</span>
+            </label>
           </div>
 
           <div class="slider-block">

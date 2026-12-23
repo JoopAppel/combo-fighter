@@ -14,11 +14,17 @@ Live demo (GitHub Pages): **https://joopappel.github.io/combo-fighter/**
 - **Full Fighter Customization & Real Physics**:
   - Customize **Attacker (Red Corner)** and **Defender (Blue Corner)** in a dedicated **Fighters / Vechters** tab: **Height (155–205 cm)**, **Weight Class (Flyweight to Heavyweight)**, **Male / Female**, **Stance (Orthodox / Southpaw)**, **Hair Style & Color**, **Skin Tone**, **Glove Color**, and **Shorts Color**.
   - **Height & Weight Physics**: Taller vs. shorter matchups dynamically adjust strike angles and fighting range; weight class differences scale strike speed, knockback/recoil distance, impact sound depth, and visual hit sparks.
+- **3D Collision Engine & Floor Grounding**:
+  - Real-time sphere/capsule 3D hitbox collision detection between attacking gloves/shins/knees and defender guard gloves, forearms, face, liver, body, and thighs—triggering impact VFX, audio, and recoil on exact physical contact without torso clipping.
+  - Real `Y = 0` floor contact solver monitoring heel and toe sensors on both feet every frame so fighters' feet stay firmly planted on the ring canvas and never sink through the floor.
+- **2-Bone Analytical IK Aiming & "Show Aim Targets" ("Laat mikpunten zien")**:
+  - Analytical 3D Inverse Kinematics dynamically aims every jab, cross, hook, uppercut, and liver shot straight at the defender's exact anatomical target regardless of height differences or crouches.
+  - Toggle **Show Aim Targets** to illuminate a glowing yellow target spot directly on the defender's body (face/chin, jaw/temple, right liver ribs, solar plexus, or lead thigh).
 - **Mirror & Heavy Bag Training Tools**:
   - **Mirror Mode** (horizontal flip so you can shadowbox straight toward the screen)
   - **Free 3D Orbit Camera** + quick camera presets (*Ring Side*, *Over Shoulder*, *Mirror Front*, *Low Dynamic*)
   - **Play / Pause**, **Loop Mode** with countdown pause, and **Step-by-Step** strike inspection
-  - **Intensity Slider** (Technical Light → Full KO Power) and **Playback Speed Slider** (0.25× slow motion → 1.50×)
+  - **Intensity Slider** (Technical Light → Full KO Power) and **Ultra Slow-Motion Speed Slider** (`0.05×` – `1.50×` with `0.10×`, `0.25×`, `0.50×`, `1.00×` quick buttons)
   - **Visual Strike Trails & Impact Sparks** + toggleable **Web Audio Sound Effects**
 
 ## Running Locally

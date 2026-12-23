@@ -359,6 +359,85 @@ button {
   color: #ff8c7f;
 }
 
+.chip-btn.active-yellow {
+  background: rgba(255, 230, 59, 0.16);
+  border-color: #ffe63b;
+  color: #ffe63b;
+}
+
+.active-target-line {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: #ffe63b;
+  font-weight: 600;
+}
+
+.speed-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.speed-preset-btn {
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--bg-deep);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: all 0.14s;
+}
+
+.speed-preset-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.speed-preset-btn.active {
+  background: rgba(229, 154, 56, 0.2);
+  border-color: var(--accent-amber);
+  color: var(--accent-amber);
+}
+
+.aim-toggle-row {
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  background: var(--bg-deep);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.checkbox-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  width: 100%;
+  user-select: none;
+}
+
+.checkbox-toggle input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #ffe63b;
+  cursor: pointer;
+}
+
+.aim-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ffe63b;
+  box-shadow: 0 0 8px rgba(255, 230, 59, 0.8);
+  flex-shrink: 0;
+}
+
 /* ==========================================================================
    WORKSPACE LAYOUT (3D Viewport + Side Panel / Fighters Tab)
    ========================================================================== */

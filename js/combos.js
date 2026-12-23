@@ -37,7 +37,7 @@ export const COMBINATIONS = [
     steps: [
       { strike: 'jab', label: { nl: 'Jab (1)', en: 'Jab (1)' }, limb: 'leadGlove', target: 'head', reaction: 'guard_high', impact: 'block', duration: 0.46 },
       { strike: 'cross', label: { nl: 'Cross (2)', en: 'Cross (2)' }, limb: 'rearGlove', target: 'head', reaction: 'guard_center', impact: 'punch_head', duration: 0.50 },
-      { strike: 'lead_hook', label: { nl: 'Linker Hook (3)', en: 'Lead Hook (3)' }, limb: 'leadGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.54 },
+      { strike: 'lead_hook', label: { nl: 'Linker Hook (3)', en: 'Lead Hook (3)' }, limb: 'leadGlove', target: 'jawRight', reaction: 'head_snap', impact: 'punch_head', duration: 0.54 },
       { strike: 'rear_low_kick', label: { nl: 'Rechter Low Kick', en: 'Rear Low Kick' }, limb: 'rearShin', target: 'leadThigh', reaction: 'leg_buckle', impact: 'kick_low', duration: 0.66 }
     ]
   },
@@ -123,7 +123,7 @@ export const COMBINATIONS = [
     steps: [
       { strike: 'jab', label: { nl: 'Jab', en: 'Jab' }, limb: 'leadGlove', target: 'head', reaction: 'parry_jab', impact: 'block', duration: 0.42 },
       { strike: 'rear_low_kick', label: { nl: 'Rechter Low Kick', en: 'Rear Low Kick' }, limb: 'rearShin', target: 'leadThigh', reaction: 'leg_buckle', impact: 'kick_low', duration: 0.60 },
-      { strike: 'lead_hook', label: { nl: 'Linker Hook', en: 'Lead Hook' }, limb: 'leadGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.52 },
+      { strike: 'lead_hook', label: { nl: 'Linker Hook', en: 'Lead Hook' }, limb: 'leadGlove', target: 'jawRight', reaction: 'head_snap', impact: 'punch_head', duration: 0.52 },
       { strike: 'cross', label: { nl: 'Rechter Cross', en: 'Rear Cross' }, limb: 'rearGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.56 }
     ]
   },
@@ -181,7 +181,7 @@ export const COMBINATIONS = [
       { strike: 'jab', label: { nl: 'Jab (Afstand)', en: 'Jab (Range)' }, limb: 'leadGlove', target: 'head', reaction: 'guard_high', impact: 'block', duration: 0.44 },
       { strike: 'rear_body_kick', label: { nl: 'Rechter Body Kick', en: 'Rear Body Kick' }, limb: 'rearShin', target: 'body', reaction: 'body_crunch', impact: 'kick_body', duration: 0.66 },
       { strike: 'jab', label: { nl: 'Jab (Afleiding)', en: 'Jab (Blind)' }, limb: 'leadGlove', target: 'head', reaction: 'guard_low', impact: 'block', duration: 0.44 },
-      { strike: 'rear_high_kick', label: { nl: 'Rechter High Kick', en: 'Rear High Kick' }, limb: 'rearShin', target: 'head', reaction: 'head_snap', impact: 'kick_high', duration: 0.76 }
+      { strike: 'rear_high_kick', label: { nl: 'Rechter High Kick', en: 'Rear High Kick' }, limb: 'rearShin', target: 'jawRight', reaction: 'head_snap', impact: 'kick_high', duration: 0.76 }
     ]
   },
   {
@@ -210,7 +210,7 @@ export const COMBINATIONS = [
       { strike: 'teep', label: { nl: 'Voorste Teep', en: 'Lead Teep' }, limb: 'leadShin', target: 'body', reaction: 'push_back', impact: 'kick_body', duration: 0.56 },
       { strike: 'jab', label: { nl: 'Jab (1)', en: 'Jab (1)' }, limb: 'leadGlove', target: 'head', reaction: 'guard_high', impact: 'block', duration: 0.40 },
       { strike: 'cross', label: { nl: 'Cross (2)', en: 'Cross (2)' }, limb: 'rearGlove', target: 'head', reaction: 'guard_center', impact: 'punch_head', duration: 0.46 },
-      { strike: 'lead_hook', label: { nl: 'Linker Hook (3)', en: 'Lead Hook (3)' }, limb: 'leadGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.50 },
+      { strike: 'lead_hook', label: { nl: 'Linker Hook (3)', en: 'Lead Hook (3)' }, limb: 'leadGlove', target: 'jawRight', reaction: 'head_snap', impact: 'punch_head', duration: 0.50 },
       { strike: 'rear_low_kick', label: { nl: 'Rechter Low Kick', en: 'Rear Low Kick' }, limb: 'rearShin', target: 'leadThigh', reaction: 'leg_buckle', impact: 'kick_low', duration: 0.64 }
     ]
   },
@@ -241,7 +241,7 @@ export const COMBINATIONS = [
       { strike: 'cross', label: { nl: 'Cross (2)', en: 'Cross (2)' }, limb: 'rearGlove', target: 'head', reaction: 'guard_high', impact: 'block', duration: 0.44 },
       { strike: 'liver_hook', label: { nl: 'Linker Leverstoot', en: 'Left Liver Hook' }, limb: 'leadGlove', target: 'liver', reaction: 'body_crunch', impact: 'punch_body', duration: 0.52 },
       { strike: 'rear_uppercut', label: { nl: 'Rechter Uppercut', en: 'Rear Uppercut' }, limb: 'rearGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.52 },
-      { strike: 'lead_hook', label: { nl: 'Linker Hook', en: 'Lead Hook' }, limb: 'leadGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.56 }
+      { strike: 'lead_hook', label: { nl: 'Linker Hook', en: 'Lead Hook' }, limb: 'leadGlove', target: 'jawRight', reaction: 'head_snap', impact: 'punch_head', duration: 0.56 }
     ]
   },
   {
@@ -269,7 +269,7 @@ export const COMBINATIONS = [
     steps: [
       { strike: 'lead_low_kick', label: { nl: 'Inside Low Kick', en: 'Inside Low Kick' }, limb: 'leadShin', target: 'leadThigh', reaction: 'leg_buckle', impact: 'kick_low', duration: 0.54 },
       { strike: 'cross', label: { nl: 'Rechter Cross', en: 'Rear Cross' }, limb: 'rearGlove', target: 'head', reaction: 'guard_high', impact: 'punch_head', duration: 0.48 },
-      { strike: 'lead_hook', label: { nl: 'Linker Hook', en: 'Lead Hook' }, limb: 'leadGlove', target: 'head', reaction: 'guard_high', impact: 'block', duration: 0.50 },
+      { strike: 'lead_hook', label: { nl: 'Linker Hook', en: 'Lead Hook' }, limb: 'leadGlove', target: 'jawRight', reaction: 'guard_high', impact: 'block', duration: 0.50 },
       { strike: 'rear_knee', label: { nl: 'Rechter Knie', en: 'Rear Knee' }, limb: 'rearKnee', target: 'body', reaction: 'body_crunch', impact: 'knee', duration: 0.62 }
     ]
   },
@@ -385,7 +385,7 @@ export const COMBINATIONS = [
     steps: [
       { strike: 'jab', label: { nl: 'Jab (1)', en: 'Jab (1)' }, limb: 'leadGlove', target: 'head', reaction: 'guard_center', impact: 'block', duration: 0.44 },
       { strike: 'cross', label: { nl: 'Cross (2)', en: 'Cross (2)' }, limb: 'rearGlove', target: 'head', reaction: 'guard_center', impact: 'block', duration: 0.48 },
-      { strike: 'lead_hook', label: { nl: 'Linker Hook (3)', en: 'Lead Hook (3)' }, limb: 'leadGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.54 }
+      { strike: 'lead_hook', label: { nl: 'Linker Hook (3)', en: 'Lead Hook (3)' }, limb: 'leadGlove', target: 'jawRight', reaction: 'head_snap', impact: 'punch_head', duration: 0.54 }
     ]
   },
   {
@@ -442,7 +442,7 @@ export const COMBINATIONS = [
       { strike: 'jab', label: { nl: 'Jab (1)', en: 'Jab (1)' }, limb: 'leadGlove', target: 'head', reaction: 'guard_high', impact: 'block', duration: 0.42 },
       { strike: 'cross', label: { nl: 'Cross (2)', en: 'Cross (2)' }, limb: 'rearGlove', target: 'head', reaction: 'guard_high', impact: 'block', duration: 0.46 },
       { strike: 'liver_hook', label: { nl: 'Linker Lever Hook (3b)', en: 'Left Liver Hook (3b)' }, limb: 'leadGlove', target: 'liver', reaction: 'body_crunch', impact: 'punch_body', duration: 0.52 },
-      { strike: 'lead_hook', label: { nl: 'Linker Hoofd Hook (3h)', en: 'Left Head Hook (3h)' }, limb: 'leadGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.54 }
+      { strike: 'lead_hook', label: { nl: 'Linker Hoofd Hook (3h)', en: 'Left Head Hook (3h)' }, limb: 'leadGlove', target: 'jawRight', reaction: 'head_snap', impact: 'punch_head', duration: 0.54 }
     ]
   },
   {
@@ -498,7 +498,7 @@ export const COMBINATIONS = [
     steps: [
       { strike: 'pull_back', label: { nl: 'Pull Back (Ontwijk)', en: 'Pull Back (Evade)' }, limb: 'rearGlove', target: 'head', reaction: 'overextend_jab', impact: 'evade', duration: 0.48 },
       { strike: 'cross', label: { nl: 'Counter Cross (2)', en: 'Counter Cross (2)' }, limb: 'rearGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.48 },
-      { strike: 'lead_hook', label: { nl: 'Linker Check Hook (3)', en: 'Lead Check Hook (3)' }, limb: 'leadGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.52 }
+      { strike: 'lead_hook', label: { nl: 'Linker Check Hook (3)', en: 'Lead Check Hook (3)' }, limb: 'leadGlove', target: 'jawRight', reaction: 'head_snap', impact: 'punch_head', duration: 0.52 }
     ]
   },
   {
@@ -526,9 +526,9 @@ export const COMBINATIONS = [
     steps: [
       { strike: 'jab', label: { nl: 'Jab (1)', en: 'Jab (1)' }, limb: 'leadGlove', target: 'head', reaction: 'guard_center', impact: 'block', duration: 0.38 },
       { strike: 'cross', label: { nl: 'Cross (2)', en: 'Cross (2)' }, limb: 'rearGlove', target: 'head', reaction: 'guard_center', impact: 'punch_head', duration: 0.42 },
-      { strike: 'lead_hook', label: { nl: 'Linker Hook (3)', en: 'Lead Hook (3)' }, limb: 'leadGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.46 },
+      { strike: 'lead_hook', label: { nl: 'Linker Hook (3)', en: 'Lead Hook (3)' }, limb: 'leadGlove', target: 'jawRight', reaction: 'head_snap', impact: 'punch_head', duration: 0.46 },
       { strike: 'rear_uppercut', label: { nl: 'Rechter Uppercut (6)', en: 'Rear Uppercut (6)' }, limb: 'rearGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.48 },
-      { strike: 'lead_hook', label: { nl: 'Slot Hook (3)', en: 'Closing Hook (3)' }, limb: 'leadGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.54 }
+      { strike: 'lead_hook', label: { nl: 'Slot Hook (3)', en: 'Closing Hook (3)' }, limb: 'leadGlove', target: 'jawRight', reaction: 'head_snap', impact: 'punch_head', duration: 0.54 }
     ]
   },
   {
@@ -556,7 +556,7 @@ export const COMBINATIONS = [
     steps: [
       { strike: 'body_jab', label: { nl: 'Lage Body Jab (1b)', en: 'Low Body Jab (1b)' }, limb: 'leadGlove', target: 'body', reaction: 'guard_low', impact: 'punch_body', duration: 0.48 },
       { strike: 'overhand_right', label: { nl: 'Overhand Right', en: 'Overhand Right' }, limb: 'rearGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.56 },
-      { strike: 'lead_hook', label: { nl: 'Linker Hook (3)', en: 'Lead Hook (3)' }, limb: 'leadGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.52 }
+      { strike: 'lead_hook', label: { nl: 'Linker Hook (3)', en: 'Lead Hook (3)' }, limb: 'leadGlove', target: 'jawRight', reaction: 'head_snap', impact: 'punch_head', duration: 0.52 }
     ]
   },
   {
@@ -583,7 +583,7 @@ export const COMBINATIONS = [
     },
     steps: [
       { strike: 'body_jab', label: { nl: 'Lage Body Jab (Laad)', en: 'Low Body Jab (Load)' }, limb: 'leadGlove', target: 'body', reaction: 'guard_low', impact: 'punch_body', duration: 0.48 },
-      { strike: 'gazelle_hook', label: { nl: 'Gazelle Hook', en: 'Leaping Gazelle Hook' }, limb: 'leadGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.58 },
+      { strike: 'gazelle_hook', label: { nl: 'Gazelle Hook', en: 'Leaping Gazelle Hook' }, limb: 'leadGlove', target: 'jawRight', reaction: 'head_snap', impact: 'punch_head', duration: 0.58 },
       { strike: 'cross', label: { nl: 'Rechter Cross (2)', en: 'Rear Cross (2)' }, limb: 'rearGlove', target: 'head', reaction: 'head_snap', impact: 'punch_head', duration: 0.52 }
     ]
   }
