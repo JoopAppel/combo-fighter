@@ -499,6 +499,8 @@ function resetPlayback() {
   state.stepProgress = 0;
   state.loopPauseTimer = 0;
   resetStepTriggers();
+  attacker.ragdoll.reset();
+  defender.ragdoll.reset();
   vfx.clearTrail();
   defender.setActiveAimSpot(null);
   updateStepHighlight(-1);
@@ -843,12 +845,7 @@ function updateHudForStep(step, showImpactBadge, detectedZone = null) {
  * Applies physical IK aiming + swept-sphere guard/body stop + post-IK glove depenetration
  * so boxing gloves physically collide leather-on-leather and NEVER pass through gloves or forearms!
  */
-function applyPhysicalStrikeAndDepenetration(step, meta, ikWeight, guardRecoilAmount) {
-  // Subtle physical knockback on defender's blocking arms right after a blocked strike
-  if (guardRecoilAmount > 0.001) {
-    defender.applyGuardBlockRecoil(guardRecoilAmount);
-  }
-
+function applyPhysicalStrikeAndDepenetration(step, meta, ikWeight) {
   let leadPole = 'straight';
   let rearPole = 'straight';
 
@@ -868,7 +865,10 @@ function applyPhysicalStrikeAndDepenetration(step, meta, ikWeight, guardRecoilAm
   resolveGloveDepenetration(attacker, defender, leadPole, rearPole);
 }
 
-let guardBlockRecoil = 0;
+const _prevWeaponPos = new THREE.Vector3();
+const _currWeaponPos = new THREE.Vector3();
+const _strikeVelDir = new THREE.Vector3(1, 0, 0);
+let _hasPrevWeaponPos = false;
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -878,9 +878,6 @@ function animate(now) {
 
   if (state.impactFlash > 0) {
     state.impactFlash = Math.max(0, state.impactFlash - dt * 3.5);
-  }
-  if (guardBlockRecoil > 0) {
-    guardBlockRecoil = Math.max(0, guardBlockRecoil - dt * 4.2);
   }
 
   // Subtle background heavy bag sway
@@ -895,12 +892,17 @@ function animate(now) {
 
   const combo = getCurrentCombo();
   const { weightRatio } = getPhysicsMetrics();
+  // Time-scale Verlet physics smoothly with slow-motion playback so hair & whiplash look cinematic!
+  const verletDt = state.isPlaying ? dt * Math.max(0.22, Math.min(1.25, state.speed)) : dt;
 
   if (state.isPlaying) {
     if (state.loopPauseTimer > 0) {
       state.loopPauseTimer -= dt;
+      _hasPrevWeaponPos = false;
       attacker.applyPose(computeIdlePose(timeSec, 0));
       defender.applyPose(computeIdlePose(timeSec, 1.8));
+      attacker.applyActiveRagdollOffsets();
+      defender.applyActiveRagdollOffsets();
       solveGroundContact(attacker, false);
       solveGroundContact(defender, false);
       resolveBodySeparation(attacker, defender);
@@ -922,7 +924,7 @@ function animate(now) {
       state.stepProgress += dt / stepDuration;
       const u = Math.min(1, state.stepProgress);
 
-      // 1. Evaluate base keyframe poses (with collision-driven defender recoil!)
+      // 1. Evaluate base keyframe poses (with instant contact retraction!)
       const { attackerPose, defenderPose, meta, ikWeight } = evaluateStepPoses(step, u, timeSec, {
         intensity: state.intensity,
         weightRatio,
@@ -932,48 +934,60 @@ function animate(now) {
       attacker.applyPose(attackerPose);
       defender.applyPose(defenderPose);
 
-      // 2. Ground Plane Collision Solver (feet NEVER sink below Y = 0!)
+      // 2. Layer live Verlet Active Ragdoll directional whiplash & per-arm guard recoil!
+      attacker.applyActiveRagdollOffsets();
+      defender.applyActiveRagdollOffsets();
+
+      // 3. Ground Plane Collision Solver (feet NEVER sink below Y = 0, even during Verlet staggers!)
       const isAirborneLeap = meta.allowAirborne && u > 0.30 && u < 0.68;
       solveGroundContact(attacker, isAirborneLeap);
       solveGroundContact(defender, false);
 
-      // 3. Body-to-Body Torso Collision Separation
+      // 4. Body-to-Body Torso Collision Separation
       resolveBodySeparation(attacker, defender);
 
-      // 4. Swept-Sphere Physical IK Aiming + Non-Penetrating Glove/Arm Collision Stop!
-      applyPhysicalStrikeAndDepenetration(step, meta, ikWeight, guardBlockRecoil);
+      // 5. Swept-Sphere Physical IK Aiming + Non-Penetrating Glove/Arm Collision Stop!
+      applyPhysicalStrikeAndDepenetration(step, meta, ikWeight);
 
       // Re-verify ground contact after IK/separation so planted foot stays flush on the mat
       solveGroundContact(attacker, isAirborneLeap);
       solveGroundContact(defender, false);
 
+      // Track live 3D weapon velocity direction so Verlet Active Ragdoll impulses match exact strike angle!
+      _currWeaponPos.copy(attacker.getWorldMarker(step.limb));
+      if (_hasPrevWeaponPos && _currWeaponPos.distanceToSquared(_prevWeaponPos) > 1e-7) {
+        _strikeVelDir.subVectors(_currWeaponPos, _prevWeaponPos).normalize();
+      } else {
+        _strikeVelDir.set(1, 0, 0);
+      }
+      _prevWeaponPos.copy(_currWeaponPos);
+      _hasPrevWeaponPos = true;
+
       updateStepHighlight(state.stepIndex);
 
-      // 5. Show glowing yellow aim spot ("gele vlek") on defender's intended target
+      // 6. Show glowing yellow aim spot ("gele vlek") on defender's intended target
       if (state.aimSpotsEnabled && step.impact !== 'evade' && u < 0.85) {
         defender.setActiveAimSpot(step.target, timeSec, state.impactFlash);
       } else {
         defender.setActiveAimSpot(null);
       }
 
-      // 6. Motion trail during forward extension (clears immediately once retracting after contact!)
+      // 7. Motion trail during forward extension (clears immediately once retracting after contact!)
       const isRetractingAfterHit = state.collisionU !== null && u > state.collisionU + 0.05;
       if (u >= 0.16 && u <= 0.68 && !isRetractingAfterHit && step.impact !== 'evade') {
-        const limbWorld = attacker.getWorldMarker(step.limb);
-        vfx.pushTrailPoint(limbWorld, meta.isKick);
+        vfx.pushTrailPoint(_currWeaponPos, meta.isKick);
       } else {
         vfx.clearTrail();
       }
 
-      // 7. Strike whoosh sound
+      // 8. Strike whoosh sound
       if (u >= 0.20 && state.whooshFiredForStep !== state.stepIndex) {
         state.whooshFiredForStep = state.stepIndex;
         sound.playWhoosh(meta.isKick, state.intensity, attacker.metrics.massKg);
         updateHudForStep(step, false, null);
       }
 
-      // 8. Real-Time 3D Collision Detection (Glove-vs-Glove, Glove-vs-Forearm, Limb-vs-Body!)
-      //    Triggers instant retraction the very frame ANY part of the defender is touched!
+      // 9. Real-Time 3D Collision Detection + Directional Verlet Active Ragdoll Impulse!
       if (state.impactFiredForStep !== state.stepIndex && u >= 0.20 && u <= 0.65) {
         const col = detectStrikeCollision(attacker, defender, step);
         const triggerByContact = col.hit;
@@ -985,10 +999,15 @@ function animate(now) {
           state.collisionZone = col.hit ? col.zone : null;
           state.impactFlash = step.impact === 'evade' ? 0 : 1.0;
 
-          // If the strike physically hit the defender's glove/forearm guard, treat impact as a leather block!
           const hitGuardPhysically = col.hit && col.zone === 'guard';
-          if (hitGuardPhysically) {
-            guardBlockRecoil = Math.min(1.0, (0.45 + state.intensity * 0.65) * Math.sqrt(weightRatio));
+          const effectivePower = (0.45 + state.intensity * 0.90) * Math.pow(weightRatio, 0.72);
+
+          // Inject directional Verlet Active Ragdoll impulse into the defender!
+          if (step.impact !== 'evade') {
+            const verletZone = hitGuardPhysically
+              ? (col.guardSide === 'R' ? 'guardR' : 'guardL')
+              : (col.zone || (step.target === 'jawRight' || step.target === 'jawLeft' ? 'head' : step.target));
+            defender.applyVerletImpact(verletZone, _strikeVelDir, effectivePower);
           }
 
           const soundKind = hitGuardPhysically ? 'block' : step.impact;
@@ -1000,9 +1019,10 @@ function animate(now) {
         }
       }
 
-      // 9. Advance step or loop
+      // 10. Advance step or loop
       if (state.stepProgress >= 1) {
         vfx.clearTrail();
+        _hasPrevWeaponPos = false;
         if (state.singleStepMode) {
           setPlaying(false);
           state.stepProgress = 0;
@@ -1025,6 +1045,7 @@ function animate(now) {
       }
     }
   } else {
+    _hasPrevWeaponPos = false;
     // Idle or Paused in mid-strike
     if (state.stepProgress > 0 && state.stepProgress < 1) {
       const step = combo.steps[state.stepIndex];
@@ -1036,10 +1057,12 @@ function animate(now) {
       });
       attacker.applyPose(attackerPose);
       defender.applyPose(defenderPose);
+      attacker.applyActiveRagdollOffsets();
+      defender.applyActiveRagdollOffsets();
       solveGroundContact(attacker, meta.allowAirborne && u > 0.30 && u < 0.68);
       solveGroundContact(defender, false);
       resolveBodySeparation(attacker, defender);
-      applyPhysicalStrikeAndDepenetration(step, meta, ikWeight, 0);
+      applyPhysicalStrikeAndDepenetration(step, meta, ikWeight);
       solveGroundContact(attacker, meta.allowAirborne && u > 0.30 && u < 0.68);
       solveGroundContact(defender, false);
       if (state.aimSpotsEnabled && step.impact !== 'evade') {
@@ -1050,6 +1073,8 @@ function animate(now) {
     } else {
       attacker.applyPose(computeIdlePose(timeSec, 0));
       defender.applyPose(computeIdlePose(timeSec, 1.8));
+      attacker.applyActiveRagdollOffsets();
+      defender.applyActiveRagdollOffsets();
       solveGroundContact(attacker, false);
       solveGroundContact(defender, false);
       resolveBodySeparation(attacker, defender);
@@ -1067,6 +1092,14 @@ function animate(now) {
         defender.setActiveAimSpot(null);
       }
     }
+  }
+
+  // Step Verlet Active Ragdoll springs & dynamic Verlet ponytail chains for both fighters!
+  // (Frozen when explicitly paused mid-strike so user can inspect exact frames cleanly.)
+  const isPausedMidStrike = !state.isPlaying && state.stepProgress > 0 && state.stepProgress < 1;
+  if (!isPausedMidStrike) {
+    attacker.updateVerlet(verletDt);
+    defender.updateVerlet(verletDt);
   }
 
   const shakeVec = vfx.update(dt, camera);

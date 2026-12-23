@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import { WEIGHT_CLASSES } from './i18n.js';
 import { getLeatherTextures, getFabricTextures, getWrapTexture, getSkinRoughnessMap } from './textures.js';
+import { VerletChain, ActiveRagdollBody } from './verlet.js';
 
 /**
- * Anatomy v2 Stylized 3D Fighter Rig:
+ * Anatomy v2 Stylized 3D Fighter Rig + Verlet Active Ragdoll & Dynamic Ponytail (v5):
  * - Sculpted LatheGeometry anatomical contours (V-taper torso, trapezius, sculpted biceps/forearms,
  *   quads, muscular calves) eliminating blocky cylinder/sphere seams.
  * - PBR pebbled leather pro boxing gloves with Velcro cuff, woven shorts, ribbed wraps, and
  *   organic skin roughness responding to the Arena HDRI environment map.
  * - Real height (cm), weight class mass scaling, male/female proportions, hairstyles, and
  *   Orthodox / Southpaw mirroring.
- * - Heel/toe ground sensors, glowing yellow anatomical aim-spot indicators, and 2-bone IK solver.
+ * - Heel/toe ground sensors, glowing yellow anatomical aim-spot indicators, 2-bone IK solver,
+ *   directional Verlet Active Ragdoll impact springs, and 5-point Verlet ponytail chain!
  */
 
 const _tmpV1 = new THREE.Vector3();
@@ -19,6 +21,7 @@ const _tmpV3 = new THREE.Vector3();
 const _tmpV4 = new THREE.Vector3();
 const _tmpDir = new THREE.Vector3();
 const _tmpDown = new THREE.Vector3(0, -1, 0);
+const _tmpUp = new THREE.Vector3(0, 1, 0);
 const _tmpQ1 = new THREE.Quaternion();
 const _tmpQ2 = new THREE.Quaternion();
 const _tmpMat = new THREE.Matrix4();
@@ -59,6 +62,11 @@ export class FighterRig {
     this.footSensors = [];
     this.aimSpots = {};
     this.metrics = {};
+    this.ragdoll = new ActiveRagdollBody();
+    this.ponytailChain = null;
+    this.ponytailMeshes = [];
+    this.ponytailAnchor = null;
+    this.ponytailGroup = null;
 
     this.build();
   }
@@ -80,6 +88,11 @@ export class FighterRig {
     this.markers = {};
     this.footSensors = [];
     this.aimSpots = {};
+    this.ponytailChain = null;
+    this.ponytailMeshes = [];
+    this.ponytailAnchor = null;
+    this.ponytailGroup = null;
+    this.ragdoll.reset();
   }
 
   build() {
@@ -566,18 +579,34 @@ export class FighterRig {
       tie.rotation.x = 0.4;
       headGroup.add(tie);
 
-      const tailGeo = buildLatheProfile([
-        [headR * 0.18, 0],
-        [headR * 0.30, -headR * 0.35],
-        [headR * 0.26, -headR * 1.05],
-        [headR * 0.11, -headR * 1.65],
-        [0.002, -headR * 1.85]
-      ], 14);
-      const tail = new THREE.Mesh(tailGeo, hairMat);
-      tail.position.set(0, headR * 1.18, -headR * 1.04);
-      tail.rotation.x = 0.36;
-      tail.castShadow = true;
-      headGroup.add(tail);
+      // Anchor point on back of skull for the 5-point Verlet ponytail ("dots connected by strings")
+      const anchor = new THREE.Object3D();
+      anchor.position.set(0, headR * 1.18, -headR * 1.05);
+      headGroup.add(anchor);
+      this.ponytailAnchor = anchor;
+
+      const segLen = headR * 0.56;
+      this.ponytailChain = new VerletChain(5, segLen, { gravity: -11.5, damping: 0.93, iterations: 6 });
+
+      // Container attached to fighter root so segments orient freely in world/root space
+      this.ponytailGroup = new THREE.Group();
+      this.root.add(this.ponytailGroup);
+      this.ponytailMeshes = [];
+
+      const radii = [
+        [headR * 0.24, headR * 0.30],
+        [headR * 0.29, headR * 0.26],
+        [headR * 0.25, headR * 0.17],
+        [headR * 0.16, headR * 0.03]
+      ];
+      for (let i = 0; i < 4; i++) {
+        const [rTop, rBot] = radii[i];
+        const segGeo = new THREE.CylinderGeometry(rTop, rBot, segLen * 1.14, 12);
+        const segMesh = new THREE.Mesh(segGeo, hairMat);
+        segMesh.castShadow = true;
+        this.ponytailGroup.add(segMesh);
+        this.ponytailMeshes.push(segMesh);
+      }
     } else if (style === 'bun') {
       const bun = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.42, 16, 12), hairMat);
       bun.position.set(0, headR * 1.74, -headR * 0.70);
@@ -970,16 +999,112 @@ export class FighterRig {
   }
 
   /**
-   * Subtle physical knockback on a defender's blocking arm when a strike hits their glove/forearm!
+   * Injects a directional 3D strike velocity impulse into this fighter's Active Ragdoll springs!
+   * Transforms worldStrikeVel into this fighter's local space so hooks whip sideways,
+   * crosses snap straight back, uppercuts lift upward, and blocked strikes kick only the hit arm.
    */
-  applyGuardBlockRecoil(amount = 0) {
-    if (amount <= 0.001) return;
-    const j = this.joints;
-    // Slight backward rock in spine + tight clamp of elbows toward head as glove absorbs impact
-    j.spine.rotation.x -= amount * 0.14;
-    j.elbowL.rotation.x -= amount * 0.16;
-    j.elbowR.rotation.x -= amount * 0.16;
+  applyVerletImpact(zone, worldStrikeDir, power) {
     this.root.updateMatrixWorld(true);
+    const invQuat = this.root.getWorldQuaternion(_tmpQ1).invert();
+    const localDir = _tmpV1.copy(worldStrikeDir).applyQuaternion(invQuat).normalize();
+    this.ragdoll.applyHitImpulse(zone, localDir, power);
+  }
+
+  /**
+   * Layers live Verlet Active Ragdoll spring offsets cleanly ON TOP of the animated skeleton pose!
+   */
+  applyActiveRagdollOffsets() {
+    const j = this.joints;
+    const r = this.ragdoll;
+    if (!j.pelvis) return;
+
+    // Pelvis linear knockback / stagger
+    j.pelvis.position.x += r.pelvisShift.val.x;
+    j.pelvis.position.y += r.pelvisShift.val.y;
+    j.pelvis.position.z += r.pelvisShift.val.z;
+
+    // Spine directional twist / crunch
+    j.spine.rotation.x += r.spineRot.val.x;
+    j.spine.rotation.y += r.spineRot.val.y;
+    j.spine.rotation.z += r.spineRot.val.z;
+
+    // Head directional whiplash (yaw/pitch/roll in exact strike direction!)
+    j.head.rotation.x += r.headRot.val.x;
+    j.head.rotation.y += r.headRot.val.y;
+    j.head.rotation.z += r.headRot.val.z;
+
+    // Independent Left & Right blocking arm physical spring recoil!
+    j.shoulderL.rotation.x += r.armRecoilL.val.x * 0.45;
+    j.shoulderL.rotation.y += r.armRecoilL.val.y * 0.35;
+    j.shoulderL.rotation.z += r.armRecoilL.val.z * 0.35;
+    j.elbowL.rotation.x -= Math.abs(r.armRecoilL.val.x) * 0.55;
+
+    j.shoulderR.rotation.x += r.armRecoilR.val.x * 0.45;
+    j.shoulderR.rotation.y += r.armRecoilR.val.y * 0.35;
+    j.shoulderR.rotation.z += r.armRecoilR.val.z * 0.35;
+    j.elbowR.rotation.x -= Math.abs(r.armRecoilR.val.x) * 0.55;
+
+    // Lead leg directional low-kick buckle spring
+    const leadKey = this.config.stance === 'southpaw' ? 'R' : 'L';
+    const leadHip = j[`hip${leadKey}`];
+    const leadKnee = j[`knee${leadKey}`];
+    if (leadHip && leadKnee) {
+      const mirror = this.config.stance === 'southpaw' ? -1 : 1;
+      leadHip.rotation.x += r.legBuckle.val.x * 0.35;
+      leadHip.rotation.y += r.legBuckle.val.y * 0.45 * mirror;
+      leadHip.rotation.z += r.legBuckle.val.z * 0.35 * mirror;
+      leadKnee.rotation.x += Math.abs(r.legBuckle.val.y) * 0.45;
+    }
+
+    this.root.updateMatrixWorld(true);
+  }
+
+  /**
+   * Advances Verlet Active Ragdoll springs + dynamic 5-point Verlet ponytail mesh!
+   */
+  updateVerlet(dt) {
+    this.ragdoll.step(dt);
+
+    if (!this.ponytailChain || !this.ponytailAnchor || !this.ponytailGroup) return;
+
+    this.root.updateMatrixWorld(true);
+    const anchorWorld = this.ponytailAnchor.getWorldPosition(_tmpV1);
+
+    // Compute world-space backward direction of the head so ponytail arches naturally off the tie
+    const headQuat = this.joints.head.getWorldQuaternion(_tmpQ1);
+    const backDir = _tmpV2.set(0, 0.15, -1).applyQuaternion(headQuat).normalize();
+
+    // Analytical Sphere SDF colliders (skull & upper back) so ponytail never clips through head or neck!
+    const headColCenter = this.markers.headCenter.getWorldPosition(_tmpV3);
+    const torsoColCenter = this.joints.neck.getWorldPosition(_tmpV4);
+    torsoColCenter.y -= 0.14;
+    const colliders = [
+      { center: headColCenter, radius: this.metrics.headR * 1.05 },
+      { center: torsoColCenter, radius: 0.135 * (this.metrics.torsoW || 1) }
+    ];
+
+    this.ponytailChain.step(dt, anchorWorld, backDir, colliders);
+
+    // Position and orient each tapered ponytail cylinder mesh along Verlet segment p[i] -> p[i+1]
+    const invRoot = _tmpMat.copy(this.root.matrixWorld).invert();
+    const pA = new THREE.Vector3();
+    const pB = new THREE.Vector3();
+    const segVec = new THREE.Vector3();
+
+    for (let i = 0; i < this.ponytailMeshes.length; i++) {
+      pA.copy(this.ponytailChain.pos[i]).applyMatrix4(invRoot);
+      pB.copy(this.ponytailChain.pos[i + 1]).applyMatrix4(invRoot);
+
+      const mesh = this.ponytailMeshes[i];
+      mesh.position.addVectors(pA, pB).multiplyScalar(0.5);
+
+      segVec.subVectors(pA, pB); // Cylinder +Y points from pB (bottom) to pA (top)
+      const len = segVec.length();
+      if (len > 1e-5) {
+        segVec.divideScalar(len);
+        mesh.quaternion.setFromUnitVectors(_tmpUp, segVec);
+      }
+    }
   }
 
   adjustKickElevation(limbKey, worldTargetPos, blendWeight) {

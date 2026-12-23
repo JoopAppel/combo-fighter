@@ -188,12 +188,12 @@ export function extractFighterColliders(fighter) {
     leadThigh: { a: leadHip, b: leadKnee, radius: 0.088 * rScale },
     rearThigh: { a: rearHip, b: rearKnee, radius: 0.088 * rScale },
     guardGloves: [
-      { center: leadGlove, radius: GLOVE_RADIUS },
-      { center: rearGlove, radius: GLOVE_RADIUS }
+      { side: lead, center: leadGlove, radius: GLOVE_RADIUS },
+      { side: rear, center: rearGlove, radius: GLOVE_RADIUS }
     ],
     guardForearms: [
-      { a: leadElbow, b: leadGlove, radius: FOREARM_RADIUS * rScale },
-      { a: rearElbow, b: rearGlove, radius: FOREARM_RADIUS * rScale }
+      { side: lead, a: leadElbow, b: leadGlove, radius: FOREARM_RADIUS * rScale },
+      { side: rear, a: rearElbow, b: rearGlove, radius: FOREARM_RADIUS * rScale }
     ]
   };
 }
@@ -425,13 +425,13 @@ export function detectStrikeCollision(attacker, defender, step) {
     for (const g of def.guardGloves) {
       const res = testSphereSphere(wPos, wR, g.center, g.radius);
       if (res.hit) {
-        candidates.push({ zone: 'guard', priority: 0, ...res });
+        candidates.push({ zone: 'guard', guardSide: g.side, priority: 0, ...res });
       }
     }
     for (const fa of def.guardForearms) {
       const res = testSphereCapsule(wPos, wR, fa.a, fa.b, fa.radius);
       if (res.hit) {
-        candidates.push({ zone: 'guard', priority: 0, ...res });
+        candidates.push({ zone: 'guard', guardSide: fa.side, priority: 0, ...res });
       }
     }
   }
@@ -467,6 +467,7 @@ export function detectStrikeCollision(attacker, defender, step) {
     return {
       hit: true,
       zone: best.zone,
+      guardSide: best.guardSide || null,
       contactPoint: best.contactPoint,
       penetration: best.penetration,
       minDistance: best.distance
