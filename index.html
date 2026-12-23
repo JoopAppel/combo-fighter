@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Combo Fighter — 3D Kickboxing &amp; Boxing Combination Simulator</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23d63e2e'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='Impact,Arial Black,sans-serif' font-size='34' font-weight='bold'%3ECF%3C/text%3E%3C/svg%3E" />
+  <meta name="description" content="Interactive 3D kickboxing and boxing combination simulator for practicing famous Dutch-style kickboxing and classic boxing combinations in front of a mirror or heavy bag." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./lib/three.module.js",
+        "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- ====================================================================
+       SPLASH SCREEN: 80s Arcade Title + MIDI Synth + Waving NL & US Flags
+       ==================================================================== -->
+  <section id="splash-screen" aria-label="Combo Fighter Title Screen">
+    <div class="splash-card">
+      <div class="splash-kicker">3D STRIKING SIMULATOR • KICKBOXING &amp; BOXING</div>
+      <h1 class="splash-title">COMBO FIGHTER</h1>
+      <p class="splash-tagline">
+        Oefen bekende kickboks- en bokscombinaties in 3D voor de spiegel of op de bokszak • Study classic striking combinations in 3D
+      </p>
+
+      <button id="btn-splash-music" class="synth-bar" type="button">
+        <span class="eq-bars" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </span>
+        <span id="splash-music-label">Klik voor 80s MIDI geluid / 80s Synth</span>
+      </button>
+
+      <div class="splash-prompt">Kies je vlag / Choose your flag</div>
+
+      <div class="flags-grid">
+        <button id="btn-lang-nl" class="flag-btn" type="button" aria-label="Start in het Nederlands">
+          <canvas id="flag-nl" class="flag-canvas" width="260" height="164"></canvas>
+          <span class="flag-label">Nederlands</span>
+          <span class="flag-sub">Enter 3D Dojo (NL)</span>
+        </button>
+
+        <button id="btn-lang-us" class="flag-btn" type="button" aria-label="Start in English">
+          <canvas id="flag-us" class="flag-canvas" width="260" height="164"></canvas>
+          <span class="flag-label">English</span>
+          <span class="flag-sub">Enter 3D Dojo (US)</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       MAIN APPLICATION SHELL (3D DOJO + FIGHTERS CUSTOMIZATION TAB)
+       ==================================================================== -->
+  <div id="app-shell">
+    <header class="topbar">
+      <button id="btn-brand-home" class="brand-btn" type="button" title="Title Screen">
+        <span class="brand-mark">CF</span>
+        <span>
+          <span class="brand-title">Combo Fighter</span>
+          <span id="brand-subtitle" class="brand-sub">3D Vechtsport Combinatie Simulator</span>
+        </span>
+      </button>
+
+      <nav class="nav-tabs" aria-label="Main Tabs">
+        <button id="tab-dojo" class="nav-tab active" type="button">3D Dojo</button>
+        <button id="tab-fighters" class="nav-tab" type="button">Vechters</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="btn-mirror" class="chip-btn" type="button">🪞 <span id="lbl-mirror">Spiegel</span></button>
+        <button id="btn-trails" class="chip-btn active" type="button">✨ <span id="lbl-trails">Trails Aan</span></button>
+        <button id="btn-sfx" class="chip-btn active" type="button">🔊 <span id="lbl-sfx">Geluid Aan</span></button>
+        <button id="btn-lang-toggle" class="chip-btn" type="button">🇳🇱 NL</button>
+      </div>
+    </header>
+
+    <main id="workspace" class="workspace">
+      <!-- 3D Viewport (Shared live preview for both Dojo & Fighters tabs) -->
+      <section class="viewport-wrap" aria-label="3D Martial Arts Ring">
+        <div id="canvas-container"></div>
+
+        <div class="hud-top">
+          <div class="cam-bar" role="group" aria-label="Camera Presets">
+            <button id="cam-side" class="cam-btn active" data-cam="side" type="button">Ring Zij</button>
+            <button id="cam-shoulder" class="cam-btn" data-cam="shoulder" type="button">Over Schouder</button>
+            <button id="cam-mirror" class="cam-btn" data-cam="mirror" type="button">Spiegel Front</button>
+            <button id="cam-low" class="cam-btn" data-cam="low" type="button">Laag Dynamisch</button>
+            <button id="cam-reset" class="cam-btn" data-cam="reset" type="button">Reset</button>
+          </div>
+
+          <div id="mirror-banner" class="mirror-banner hidden">
+            Spiegelmodus actief: beweeg mee alsof je in de spiegel kijkt!
+          </div>
+        </div>
+
+        <div class="hud-callout">
+          <div class="active-strike-box">
+            <div id="hud-strike-name" class="active-strike-name">Klaar in gevechtshouding</div>
+            <div id="hud-reaction-line" class="active-reaction-line"></div>
+          </div>
+          <div id="hud-orbit-hint" class="orbit-hint">Sleep om te draaien • Scroll om te zoomen</div>
+        </div>
+      </section>
+
+      <!-- TAB 1: DOJO SIMULATOR CONTROLS & THEORY PANEL -->
+      <aside id="dojo-panel" class="side-panel" aria-label="Combination Controls">
+        <!-- Filters -->
+        <div class="panel-section">
+          <div class="section-label">
+            <span id="lbl-combo-select">Kies combinatie</span>
+            <span id="lbl-combo-count">20 combinaties</span>
+          </div>
+
+          <div class="pill-row" id="discipline-filters">
+            <button class="pill-btn active" data-disc="all" type="button">Alles</button>
+            <button class="pill-btn" data-disc="kickboxing" type="button">Kickboksen</button>
+            <button class="pill-btn" data-disc="boxing" type="button">Boksen</button>
+          </div>
+
+          <div class="pill-row" id="difficulty-filters">
+            <button class="pill-btn active-amber" data-diff="all" type="button">Alle niveaus</button>
+            <button class="pill-btn" data-diff="basic" type="button">Basis</button>
+            <button class="pill-btn" data-diff="intermediate" type="button">Gevorderd</button>
+            <button class="pill-btn" data-diff="pro" type="button">Pro</button>
+          </div>
+
+          <div class="combo-select-row">
+            <button id="btn-prev-combo" class="icon-square-btn" type="button" title="Previous">‹</button>
+            <select id="combo-select" class="combo-select" aria-label="Select combination"></select>
+            <button id="btn-next-combo" class="icon-square-btn" type="button" title="Next">›</button>
+          </div>
+        </div>
+
+        <!-- Playback & Step-by-Step Controls -->
+        <div class="panel-section">
+          <div class="playback-row">
+            <button id="btn-play" class="btn-play" type="button">▶ <span id="lbl-play">Afspelen</span></button>
+            <button id="btn-loop" class="btn-ctrl active" type="button" title="Loop">🔁 <span id="lbl-loop">Herhaal</span></button>
+            <button id="btn-step-prev" class="btn-ctrl" type="button" title="Previous Strike">⏮</button>
+            <button id="btn-step-next" class="btn-ctrl" type="button" title="Next Strike">⏭</button>
+            <button id="btn-reset-pose" class="btn-ctrl" type="button" title="Reset">↺</button>
+          </div>
+
+          <div class="section-label"><span id="lbl-steps-title">Stappenplan</span></div>
+          <div id="steps-timeline" class="steps-timeline"></div>
+        </div>
+
+        <!-- Sliders: Intensity, Speed, Stance -->
+        <div class="panel-section">
+          <div class="slider-block">
+            <div class="slider-header">
+              <span id="lbl-intensity">Intensiteit (Kracht)</span>
+              <span id="val-intensity" class="slider-val">75% — Wedstrijd / Hard</span>
+            </div>
+            <input id="slider-intensity" type="range" min="10" max="100" step="5" value="75" />
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-header">
+              <span id="lbl-speed">Afspeelsnelheid</span>
+              <span id="val-speed" class="slider-val">1.00×</span>
+            </div>
+            <input id="slider-speed" type="range" min="0.25" max="1.5" step="0.05" value="1.0" />
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-header">
+              <span id="lbl-stance-quick">Aanvaller houding</span>
+            </div>
+            <div class="pill-row">
+              <button id="btn-stance-ortho" class="pill-btn active-amber" type="button">Orthodox (Links voor)</button>
+              <button id="btn-stance-south" class="pill-btn" type="button">Southpaw (Rechts voor)</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Theory, Source, Fighter & Live Matchup Physics -->
+        <div class="panel-section">
+          <div class="section-label"><span id="lbl-theory-title">Theorie &amp; Achtergrond</span></div>
+          <div class="theory-card">
+            <div>
+              <div id="lbl-why-works" class="theory-heading">Waarom werkt deze combinatie?</div>
+              <p id="theory-body" class="theory-text"></p>
+            </div>
+
+            <div>
+              <div id="lbl-def-react" class="theory-heading">Reactie van tegenstander</div>
+              <p id="theory-reaction" class="theory-text"></p>
+            </div>
+
+            <div class="theory-meta-grid">
+              <div class="meta-item">
+                <span id="lbl-famous-fighter" class="meta-label">Bekende vechter(s)</span>
+                <span id="theory-fighter" class="meta-value"></span>
+              </div>
+              <div class="meta-item">
+                <span id="lbl-source" class="meta-label">Bron / Systeem</span>
+                <span id="theory-source" class="meta-value"></span>
+              </div>
+            </div>
+
+            <div class="physics-strip">
+              <strong id="lbl-physics-title">Fysica &amp; Matchup</strong>
+              <span id="physics-summary"></span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- TAB 2: SEPARATE FIGHTERS CUSTOMIZATION SHEET -->
+      <aside id="fighters-panel" class="fighters-panel hidden" aria-label="Customize Fighters">
+        <div class="fighters-header">
+          <div>
+            <h2 id="lbl-fighters-title">Vechters aanpassen</h2>
+            <p id="lbl-fighters-desc" class="fighters-desc"></p>
+          </div>
+          <button id="btn-back-dojo" class="chip-btn active" type="button">← <span id="lbl-back-dojo">Terug naar 3D Dojo</span></button>
+        </div>
+
+        <div class="fighter-subtabs">
+          <button id="edit-attacker-btn" class="fighter-subtab active-red" type="button">🥊 Aanvaller (Rode hoek)</button>
+          <button id="edit-defender-btn" class="fighter-subtab" type="button">🛡️ Verdediger (Blauwe hoek)</button>
+        </div>
+
+        <div class="fighter-form" id="fighter-editor-form">
+          <div class="form-grid-2">
+            <div class="form-field">
+              <label for="f-name" id="lbl-f-name">Naam</label>
+              <input id="f-name" class="text-input" type="text" maxlength="24" />
+            </div>
+
+            <div class="form-field">
+              <label for="f-preset" id="lbl-f-preset">Snelle voorinstelling</label>
+              <select id="f-preset" class="select-input">
+                <option value="">—</option>
+                <option value="balanced"></option>
+                <option value="heavy"></option>
+                <option value="light"></option>
+                <option value="female"></option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-field">
+              <label id="lbl-f-gender">Geslacht</label>
+              <div class="pill-row">
+                <button id="f-gender-male" class="pill-btn active" type="button">Man</button>
+                <button id="f-gender-female" class="pill-btn" type="button">Vrouw</button>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label id="lbl-f-stance">Gevechtshouding</label>
+              <div class="pill-row">
+                <button id="f-stance-ortho" class="pill-btn active-amber" type="button">Orthodox</button>
+                <button id="f-stance-south" class="pill-btn" type="button">Southpaw</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-header">
+              <span id="lbl-f-height">Lengte</span>
+              <span id="val-f-height" class="slider-val">180 cm</span>
+            </div>
+            <input id="f-height" type="range" min="155" max="205" step="1" value="180" />
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-field">
+              <label for="f-weight" id="lbl-f-weight">Gewichtsklasse</label>
+              <select id="f-weight" class="select-input"></select>
+            </div>
+
+            <div class="form-field">
+              <label for="f-hairstyle" id="lbl-f-hairstyle">Kapsel</label>
+              <select id="f-hairstyle" class="select-input"></select>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label id="lbl-f-haircolor">Haarkleur</label>
+            <div id="swatches-hair" class="swatch-row"></div>
+          </div>
+
+          <div class="form-field">
+            <label id="lbl-f-skin">Huidskleur</label>
+            <div id="swatches-skin" class="swatch-row"></div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-field">
+              <label id="lbl-f-gloves">Handschoenkleur</label>
+              <div id="swatches-gloves" class="swatch-row"></div>
+            </div>
+
+            <div class="form-field">
+              <label id="lbl-f-shorts">Broek / Kleding</label>
+              <div id="swatches-shorts" class="swatch-row"></div>
+            </div>
+          </div>
+
+          <div class="physics-strip">
+            <strong id="lbl-f-physics">Fysica &amp; Matchup</strong>
+            <span id="fighters-physics-summary"></span>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
