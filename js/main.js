@@ -8,6 +8,7 @@ import { startWavingFlags } from './flags.js';
 import { buildDojoEnvironment } from './dojo.js';
 import { buildArenaEnvironmentMap } from './textures.js';
 import { FighterRig } from './fighter.js';
+import { AVATAR_CATALOG } from './avatar.js';
 import { computeIdlePose, evaluateStepPoses, VfxManager } from './animations.js';
 import {
   solveGroundContact,
@@ -26,10 +27,10 @@ const GLOVE_COLORS = ['#c92a2a', '#2467c4', '#1c1f26', '#e09a26', '#218c54', '#e
 const SHORTS_COLORS = ['#1d222b', '#8c1d1d', '#1c407a', '#2e593e', '#d6d9e0', '#b8761c'];
 
 const FIGHTER_PRESETS = {
-  balanced: { gender: 'male', heightCm: 180, weightClass: 'welterweight', hairStyle: 'short', hairColor: '#241811', skinTone: '#e4b38f' },
-  heavy: { gender: 'male', heightCm: 196, weightClass: 'heavyweight', hairStyle: 'buzz', hairColor: '#191412', skinTone: '#c98e64' },
-  light: { gender: 'male', heightCm: 168, weightClass: 'featherweight', hairStyle: 'spiky', hairColor: '#3d281a', skinTone: '#e4b38f' },
-  female: { gender: 'female', heightCm: 170, weightClass: 'featherweight', hairStyle: 'ponytail', hairColor: '#7a4b25', skinTone: '#f5d0b5' }
+  balanced: { avatarId: 'kickboxer_m', gender: 'male', heightCm: 180, weightClass: 'welterweight', hairStyle: 'short', hairColor: '#241811', skinTone: '#e4b38f' },
+  heavy: { avatarId: 'boxer_m', gender: 'male', heightCm: 196, weightClass: 'heavyweight', hairStyle: 'buzz', hairColor: '#191412', skinTone: '#c98e64' },
+  light: { avatarId: 'kickboxer_m', gender: 'male', heightCm: 168, weightClass: 'featherweight', hairStyle: 'spiky', hairColor: '#3d281a', skinTone: '#e4b38f' },
+  female: { avatarId: 'fighter_w', gender: 'female', heightCm: 170, weightClass: 'featherweight', hairStyle: 'ponytail', hairColor: '#7a4b25', skinTone: '#f5d0b5' }
 };
 
 // =========================================================================
@@ -158,6 +159,7 @@ const vfx = new VfxManager(scene);
 
 const attacker = new FighterRig({
   name: 'Rico',
+  avatarId: 'kickboxer_m',
   gender: 'male',
   heightCm: 184,
   weightClass: 'middleweight',
@@ -171,6 +173,7 @@ const attacker = new FighterRig({
 
 const defender = new FighterRig({
   name: 'Sparring Partner',
+  avatarId: 'boxer_m',
   gender: 'male',
   heightCm: 180,
   weightClass: 'welterweight',
@@ -325,6 +328,7 @@ function applyLanguage() {
   document.getElementById('lbl-back-dojo').textContent = tr.backToDojo;
   document.getElementById('edit-attacker-btn').textContent = `🥊 ${tr.attackerRole}`;
   document.getElementById('edit-defender-btn').textContent = `🛡️ ${tr.defenderRole}`;
+  document.getElementById('lbl-f-avatar').textContent = tr.avatarLabel;
   document.getElementById('lbl-f-name').textContent = tr.nameLabel;
   document.getElementById('lbl-f-preset').textContent = tr.presetLabel;
   document.getElementById('lbl-f-gender').textContent = tr.genderLabel;
@@ -355,6 +359,17 @@ function applyLanguage() {
 }
 
 function populateWeightAndHairOptions() {
+  const aSel = document.getElementById('f-avatar');
+  if (aSel) {
+    aSel.innerHTML = '';
+    AVATAR_CATALOG.forEach((av) => {
+      const opt = document.createElement('option');
+      opt.value = av.id;
+      opt.textContent = av[state.lang];
+      aSel.appendChild(opt);
+    });
+  }
+
   const wSel = document.getElementById('f-weight');
   const hSel = document.getElementById('f-hairstyle');
   wSel.innerHTML = '';
@@ -553,6 +568,8 @@ function syncFighterEditorUI() {
   document.getElementById('edit-defender-btn').className =
     `fighter-subtab ${state.editingFighter === 'defender' ? 'active-blue' : ''}`;
 
+  const aSel = document.getElementById('f-avatar');
+  if (aSel) aSel.value = cfg.avatarId || 'procedural';
   document.getElementById('f-name').value = cfg.name;
   document.getElementById('f-height').value = String(cfg.heightCm);
   document.getElementById('val-f-height').textContent = state.lang === 'en'
@@ -758,6 +775,16 @@ document.getElementById('edit-attacker-btn').addEventListener('click', () => {
 document.getElementById('edit-defender-btn').addEventListener('click', () => {
   state.editingFighter = 'defender';
   syncFighterEditorUI();
+});
+
+document.getElementById('f-avatar').addEventListener('change', (e) => {
+  const id = e.target.value;
+  const meta = AVATAR_CATALOG.find((a) => a.id === id);
+  const partial = { avatarId: id };
+  if (meta && id !== 'procedural') {
+    partial.gender = meta.defaultGender;
+  }
+  updateEditedFighter(partial);
 });
 
 document.getElementById('f-name').addEventListener('input', (e) => {
@@ -1101,6 +1128,10 @@ function animate(now) {
     attacker.updateVerlet(verletDt);
     defender.updateVerlet(verletDt);
   }
+
+  // Retarget realistic Rocketbox SkinnedMesh bones from our solved IK/physics/Verlet skeleton!
+  attacker.syncSkinnedAvatar();
+  defender.syncSkinnedAvatar();
 
   const shakeVec = vfx.update(dt, camera);
   controls.update();

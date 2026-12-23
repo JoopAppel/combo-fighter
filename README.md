@@ -11,11 +11,14 @@ Live demo (GitHub Pages): **https://joopappel.github.io/combo-fighter/**
   - Includes Dutch Kickboxing classics (*Ernesto Hoost Special*, *Bas Rutten Liver Trap*, *Ramon Dekkers Low-High Blitz*, *Rico Verhoeven Pressure Chain*, *Badr Hari Body-Snatcher*) and legendary Boxing combos (*Mike Tyson "6-4" Peek-a-Boo*, *Mayweather Pull Counter*, *Canelo Uppercut-to-Liver*, *Sugar Ray Robinson 5-Punch Symphony*, *Gazelle Hook Blitz*).
   - Every combination includes tactical theory, opponent reaction breakdown, famous fighters, and historical/coaching sources in both **Dutch** and **English**.
 - **Programmed Defender Reactions**: See *why* each setup works—for example, a jab forces the defender's guard high, visibly exposing the ribs for a left liver hook, or shifts weight onto the lead leg before a low kick.
+- **Photorealistic 3D Fighters (`SkinnedMesh`) + Custom Procedural Builder**:
+  - Choose between 3 lightweight MIT-licensed **Microsoft Rocketbox Sports** `SkinnedMesh` human fighters (*Kickboxer Male*, *Boxer Male*, *Fighter Female*) with WebP color/normal maps and mounted PBR leather boxing gloves, OR switch to the **Custom Builder (Anatomy v2)** mode in the **Fighters / Vechters** tab.
+  - Real-time 80-bone skeleton retargeting drives every realistic avatar directly from our 2-bone IK, swept-sphere glove blocking, `Y = 0` grounding, height/weight scaling, and **Verlet Active Ragdoll** directional hit reactions!
 - **Full Fighter Customization & Real Physics**:
-  - Customize **Attacker (Red Corner)** and **Defender (Blue Corner)** in a dedicated **Fighters / Vechters** tab: **Height (155–205 cm)**, **Weight Class (Flyweight to Heavyweight)**, **Male / Female**, **Stance (Orthodox / Southpaw)**, **Hair Style & Color**, **Skin Tone**, **Glove Color**, and **Shorts Color**.
+  - Customize **Attacker (Red Corner)** and **Defender (Blue Corner)** in a dedicated **Fighters / Vechters** tab: **3D Fighter Model**, **Height (155–205 cm)**, **Weight Class (Flyweight to Heavyweight)**, **Male / Female**, **Stance (Orthodox / Southpaw)**, **Hair Style & Color**, **Skin Tone**, **Glove Color**, and **Shorts Color**.
   - **Height & Weight Physics**: Taller vs. shorter matchups dynamically adjust strike angles and fighting range; weight class differences scale strike speed, knockback/recoil distance, impact sound depth, and visual hit sparks.
 - **3D Collision Engine & Floor Grounding**:
-  - Real-time sphere/capsule 3D hitbox collision detection between attacking gloves/shins/knees and defender guard gloves, forearms, face, liver, body, and thighs—triggering impact VFX, audio, and recoil on exact physical contact without torso clipping.
+  - Real-time swept-sphere/capsule 3D hitbox collision detection between attacking gloves/shins/knees and defender guard gloves, forearms, face, liver, body, and thighs—blocking cleanly leather-on-leather, retracting on contact, and triggering directional Verlet recoil without clipping.
   - Real `Y = 0` floor contact solver monitoring heel and toe sensors on both feet every frame so fighters' feet stay firmly planted on the ring canvas and never sink through the floor.
 - **2-Bone Analytical IK Aiming & "Show Aim Targets" ("Laat mikpunten zien")**:
   - Analytical 3D Inverse Kinematics dynamically aims every jab, cross, hook, uppercut, and liver shot straight at the defender's exact anatomical target regardless of height differences or crouches.
@@ -36,3 +39,7 @@ python3 -m http.server 8080
 ```
 
 Then open `http://localhost:8080` in your browser.
+
+## Credits & Licenses
+
+- 3D human character models in `art/fighters/` are derived from the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox) (MIT License; see `art/fighters/LICENSE_Rocketbox.txt`).

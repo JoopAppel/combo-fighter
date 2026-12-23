@@ -2,17 +2,14 @@ import * as THREE from 'three';
 import { WEIGHT_CLASSES } from './i18n.js';
 import { getLeatherTextures, getFabricTextures, getWrapTexture, getSkinRoughnessMap } from './textures.js';
 import { VerletChain, ActiveRagdollBody } from './verlet.js';
+import { createSkinnedAvatar } from './avatar.js';
 
 /**
- * Anatomy v2 Stylized 3D Fighter Rig + Verlet Active Ragdoll & Dynamic Ponytail (v5):
- * - Sculpted LatheGeometry anatomical contours (V-taper torso, trapezius, sculpted biceps/forearms,
- *   quads, muscular calves) eliminating blocky cylinder/sphere seams.
- * - PBR pebbled leather pro boxing gloves with Velcro cuff, woven shorts, ribbed wraps, and
- *   organic skin roughness responding to the Arena HDRI environment map.
- * - Real height (cm), weight class mass scaling, male/female proportions, hairstyles, and
- *   Orthodox / Southpaw mirroring.
- * - Heel/toe ground sensors, glowing yellow anatomical aim-spot indicators, 2-bone IK solver,
- *   directional Verlet Active Ragdoll impact springs, and 5-point Verlet ponytail chain!
+ * Anatomy v2 Stylized 3D Fighter Rig + Microsoft Rocketbox SkinnedMesh Retargeter (v6):
+ * - Supports photorealistic MIT-licensed Rocketbox Sports SkinnedMesh avatars driven live
+ *   by the exact procedural skeleton (2-bone IK, swept-sphere glove blocking, Y=0 grounding,
+ *   height/weight physics, yellow aim spots, and Verlet Active Ragdoll).
+ * - Also preserves the full Custom Procedural Builder (Anatomy v2) mode!
  */
 
 const _tmpV1 = new THREE.Vector3();
@@ -44,6 +41,7 @@ export class FighterRig {
   constructor(config) {
     this.config = {
       name: 'Fighter',
+      avatarId: 'kickboxer_m',
       gender: 'male',
       heightCm: 180,
       weightClass: 'welterweight',
@@ -67,6 +65,8 @@ export class FighterRig {
     this.ponytailMeshes = [];
     this.ponytailAnchor = null;
     this.ponytailGroup = null;
+    this.skinnedAvatar = null;
+    this._avatarLoadToken = 0;
 
     this.build();
   }
@@ -76,11 +76,20 @@ export class FighterRig {
   }
 
   updateConfig(partial) {
+    const prevAvatar = this.config.avatarId;
     this.config = { ...this.config, ...partial };
-    this.build();
+
+    // Fast path: if only gloveColor changed on an already-loaded realistic avatar, recolor instantly!
+    const keys = Object.keys(partial);
+    if (this.skinnedAvatar && keys.length === 1 && keys[0] === 'gloveColor') {
+      this.skinnedAvatar.setGloveColor(partial.gloveColor);
+      return;
+    }
+
+    this.build(prevAvatar === this.config.avatarId && this.skinnedAvatar ? this.skinnedAvatar : null);
   }
 
-  clearRoot() {
+  clearRoot(keepAvatar = null) {
     while (this.root.children.length > 0) {
       this.root.remove(this.root.children[0]);
     }
@@ -92,11 +101,66 @@ export class FighterRig {
     this.ponytailMeshes = [];
     this.ponytailAnchor = null;
     this.ponytailGroup = null;
+    this.skinnedAvatar = keepAvatar;
     this.ragdoll.reset();
   }
 
-  build() {
-    this.clearRoot();
+  /**
+   * Hides or shows all procedural body/glove meshes while keeping yellow aim-spot discs visible!
+   */
+  setProceduralMeshesVisible(visible) {
+    const aimSet = new Set();
+    for (const spot of Object.values(this.aimSpots)) {
+      spot.group.traverse((o) => aimSet.add(o));
+    }
+    if (this.joints.pelvis) {
+      this.joints.pelvis.traverse((obj) => {
+        if (obj.isMesh && !aimSet.has(obj)) {
+          obj.visible = visible;
+        }
+      });
+    }
+    if (this.ponytailGroup) {
+      this.ponytailGroup.visible = visible;
+    }
+  }
+
+  async loadAvatarMesh(avatarId) {
+    const token = ++this._avatarLoadToken;
+    if (!avatarId || avatarId === 'procedural') {
+      if (this.skinnedAvatar && this.skinnedAvatar.wrapper.parent) {
+        this.skinnedAvatar.wrapper.parent.remove(this.skinnedAvatar.wrapper);
+      }
+      this.skinnedAvatar = null;
+      this.setProceduralMeshesVisible(true);
+      return;
+    }
+
+    try {
+      const inst = await createSkinnedAvatar(avatarId, this.config.gloveColor);
+      if (token !== this._avatarLoadToken || !inst) return;
+
+      if (this.skinnedAvatar && this.skinnedAvatar.wrapper.parent) {
+        this.skinnedAvatar.wrapper.parent.remove(this.skinnedAvatar.wrapper);
+      }
+      this.skinnedAvatar = inst;
+      this.root.add(inst.wrapper);
+      this.setProceduralMeshesVisible(false);
+      inst.syncFromRig(this);
+    } catch (err) {
+      console.warn('Could not load SkinnedMesh avatar, using procedural fallback:', err);
+      this.setProceduralMeshesVisible(true);
+    }
+  }
+
+  syncSkinnedAvatar() {
+    if (this.skinnedAvatar) {
+      this.skinnedAvatar.syncFromRig(this);
+    }
+  }
+
+  build(reusedAvatar = null) {
+    this.clearRoot(reusedAvatar);
 
     const cfg = this.config;
     const wSpec = this.getWeightSpec();
@@ -465,6 +529,16 @@ export class FighterRig {
     // --- Sculpted Legs & Kickboxing Shorts/Wraps ---
     this.buildLeg(pelvis, 'L', 1, hipX, thighLen, shinLen, footH, limbR, skinMat, shortsMat, shortsStripeMat, wrapMat, darkMat);
     this.buildLeg(pelvis, 'R', -1, hipX, thighLen, shinLen, footH, limbR, skinMat, shortsMat, shortsStripeMat, wrapMat, darkMat);
+
+    // --- Attach or load realistic Microsoft Rocketbox SkinnedMesh avatar (v6) ---
+    if (reusedAvatar) {
+      this.skinnedAvatar = reusedAvatar;
+      this.root.add(reusedAvatar.wrapper);
+      this.setProceduralMeshesVisible(false);
+      reusedAvatar.setGloveColor(cfg.gloveColor);
+    } else if (cfg.avatarId && cfg.avatarId !== 'procedural') {
+      this.loadAvatarMesh(cfg.avatarId);
+    }
   }
 
   attachAimSpot(key, parentMarker, radius, normalDir) {
