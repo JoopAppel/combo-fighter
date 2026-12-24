@@ -179,18 +179,24 @@ export function solveGroundContact(fighter, allowAirborne = false, dt = 0.016) {
   const maxLegReach = ((fighter.metrics.thighLen || 0.45) + (fighter.metrics.shinLen || 0.43)) * 0.985;
   const smoothRate = Math.min(1, Math.max(0.15, dt * 16));
 
+  const leadSide = fighter.config.stance === 'southpaw' ? 'R' : 'L';
+
   // Step 3: Update 2-point contact lock state (flat-locked vs single-point pivot vs airborne)
   const solvedTargets = {};
   for (const side of sides) {
     const otherSide = side === 'L' ? 'R' : 'L';
+    const isLead = side === leadSide;
     const c = contacts[side];
     const st = states[side];
     const fk = fkData[side];
 
-    // Capture initial planted stance on first frame or after resetFootLocks()
+    // Capture initial planted fighting stance on first frame or after resetFootLocks()
     if (!st.initialized) {
       st.ballWorld.set(fk.ballPos.x, floorY, fk.ballPos.z);
       st.heelWorld.set(fk.heelPos.x, floorY, fk.heelPos.z);
+      st.homeBallWorld.copy(st.ballWorld);
+      st.homeHeelWorld.copy(st.heelWorld);
+      st.homeYaw = fk.fkYaw;
       st.yaw = fk.fkYaw;
       st.pitchRad = 0;
       st.heelGrounded = true;
@@ -211,13 +217,14 @@ export function solveGroundContact(fighter, allowAirborne = false, dt = 0.016) {
       continue;
     }
 
-    // Just landed after being airborne (e.g. kicking leg returning to mat) -> re-plant cleanly!
+    // Just landed after being airborne (e.g. kicking leg returning to mat or post-lowkick buckle):
+    // Re-plant squarely back onto canonical fighting-stance homeBallWorld so the fighter never stays crooked!
     if (st.wasAirborne) {
-      st.ballWorld.set(fk.ballPos.x, floorY, fk.ballPos.z);
-      st.heelWorld.set(fk.heelPos.x, floorY, fk.heelPos.z);
+      st.ballWorld.copy(st.homeBallWorld);
+      st.heelWorld.copy(st.homeHeelWorld);
       st.yaw = fk.fkYaw;
-      st.pitchRad = 0;
-      st.heelGrounded = true;
+      st.pitchRad = isLead ? 0.07 : 0.12;
+      st.heelGrounded = false;
       st.ballGrounded = true;
       st.wasAirborne = false;
     }
@@ -227,15 +234,20 @@ export function solveGroundContact(fighter, allowAirborne = false, dt = 0.016) {
     const hipToBall = _hipWorldVec.distanceTo(st.ballWorld);
     const stretchRatio = hipToBall / maxLegReach;
 
-    const yawDelta = wrapAngleRad(fk.fkYaw - st.yaw);
+    const fkToHomeYaw = wrapAngleRad(fk.fkYaw - st.homeYaw);
+    const yawToHome = wrapAngleRad(st.homeYaw - st.yaw);
+    const returningToGuard = Math.abs(fkToHomeYaw) < 0.28 && !fkData[otherSide].isAirborne;
+    // Target yaw snaps cleanly back to canonical homeYaw whenever the pose returns to guard
+    const targetYaw = returningToGuard ? st.homeYaw : fk.fkYaw;
+    const yawDelta = wrapAngleRad(targetYaw - st.yaw);
     const otherAirborne = fkData[otherSide].isAirborne;
+    const needsHomeUnwind = returningToGuard && Math.abs(yawToHome) > 0.035;
 
     // Does the strike/pose request pivoting or heel raise?
-    const wantsPivot =
-      fk.fkHeelLift > 0.015 ||
-      Math.abs(yawDelta) > 0.14 ||
-      (otherAirborne && Math.abs(yawDelta) > 0.055) ||
-      stretchRatio > 0.935;
+    // Lead foot stays FLAT (or nearly flat) during stance/strikes and only micro-lifts when genuinely pivoting!
+    const wantsPivot = isLead
+      ? (Math.abs(yawDelta) > 0.18 || (otherAirborne && Math.abs(yawDelta) > 0.07) || needsHomeUnwind)
+      : (fk.fkHeelLift > 0.025 || Math.abs(yawDelta) > 0.15 || (otherAirborne && Math.abs(yawDelta) > 0.06) || stretchRatio > 0.965 || needsHomeUnwind);
 
     if (wantsPivot) {
       // SINGLE-POINT CONTACT (BALL OF FOOT ON FLOOR, HEEL LIFTED):
@@ -243,16 +255,29 @@ export function solveGroundContact(fighter, allowAirborne = false, dt = 0.016) {
       st.ballGrounded = true;
       st.heelGrounded = false;
 
-      const desiredPitch = THREE.MathUtils.clamp(
-        Math.max(0.20, Math.abs(yawDelta) * 0.58, fk.fkHeelLift * 4.2, (stretchRatio - 0.90) * 3.2),
-        0.18,
-        0.54
-      );
+      let desiredPitch;
+      if (isLead) {
+        // Keep lead foot nearly flat (~3.5°–7.5° max) even on full hip-turn hooks and kicks
+        desiredPitch = THREE.MathUtils.clamp(
+          Math.max(0.06, Math.abs(yawDelta) * 0.18),
+          0.06,
+          0.13
+        );
+      } else {
+        // Rear foot lifts naturally on cross/kick pivot (~7°–15° max, no steep tip-toe)
+        desiredPitch = THREE.MathUtils.clamp(
+          Math.max(0.12, Math.abs(yawDelta) * 0.30, fk.fkHeelLift * 2.4, (stretchRatio - 0.94) * 2.2),
+          0.12,
+          0.26
+        );
+      }
       st.pitchRad += (desiredPitch - st.pitchRad) * smoothRate;
 
       // Only rotate yaw once heel has actually cleared the ground!
-      if (st.pitchRad >= 0.10) {
-        st.yaw = wrapAngleRad(st.yaw + yawDelta * smoothRate);
+      const minPivotPitch = isLead ? 0.045 : 0.08;
+      if (st.pitchRad >= minPivotPitch) {
+        const yawStepRate = needsHomeUnwind ? Math.min(1, Math.max(0.24, dt * 20)) : smoothRate;
+        st.yaw = wrapAngleRad(st.yaw + yawDelta * yawStepRate);
       }
     } else {
       // TWO-POINT CONTACT (BOTH BALL AND HEEL ON FLOOR):
@@ -260,7 +285,7 @@ export function solveGroundContact(fighter, allowAirborne = false, dt = 0.016) {
       st.ballGrounded = true;
       st.heelGrounded = true;
       st.pitchRad += (0 - st.pitchRad) * smoothRate;
-      if (Math.abs(st.pitchRad) < 0.015) st.pitchRad = 0;
+      if (Math.abs(st.pitchRad) < 0.012) st.pitchRad = 0;
     }
 
     // Build exact world foot quaternion = rotY(st.yaw) * rotX(st.pitchRad)

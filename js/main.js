@@ -72,7 +72,7 @@ const state = {
   mirrorMode: false,
   trailsEnabled: true,
   aimSpotsEnabled: true,
-  defenderGhostArms: false,
+  defenderGhostArms: true,
   sfxEnabled: true,
   activeCameraPreset: 'side'
 };
@@ -167,14 +167,23 @@ controls.target.set(0, 1.12, 0);
 const dojo = buildDojoEnvironment(scene);
 const vfx = new VfxManager(scene);
 
+const _urlParams = new URLSearchParams(window.location.search);
+function resolveInitialAvatar(paramName, fallbackId, fallbackGender) {
+  const req = (_urlParams.get(paramName) || '').trim();
+  const found = req ? AVATAR_CATALOG.find((a) => a.id === req) : null;
+  return found ? { avatarId: found.id, gender: found.defaultGender } : { avatarId: fallbackId, gender: fallbackGender };
+}
+const _initAtkAv = resolveInitialAvatar('attacker', 'muaythai_m', 'male');
+const _initDefAv = resolveInitialAvatar('defender', 'boxer_m', 'male');
+
 const attacker = new FighterRig({
-  name: 'Rico',
-  avatarId: 'muaythai_m',
-  gender: 'male',
-  heightCm: 184,
-  weightClass: 'middleweight',
+  name: _initAtkAv.gender === 'female' ? 'Jorina' : 'Rico',
+  avatarId: _initAtkAv.avatarId,
+  gender: _initAtkAv.gender,
+  heightCm: _initAtkAv.gender === 'female' ? 172 : 184,
+  weightClass: _initAtkAv.gender === 'female' ? 'featherweight' : 'middleweight',
   stance: 'orthodox',
-  hairStyle: 'short',
+  hairStyle: _initAtkAv.gender === 'female' ? 'ponytail' : 'short',
   hairColor: '#3d281a',
   skinTone: '#e4b38f',
   gloveColor: '#c92a2a',
@@ -183,12 +192,12 @@ const attacker = new FighterRig({
 
 const defender = new FighterRig({
   name: 'Sparring Partner',
-  avatarId: 'boxer_m',
-  gender: 'male',
-  heightCm: 180,
-  weightClass: 'welterweight',
+  avatarId: _initDefAv.avatarId,
+  gender: _initDefAv.gender,
+  heightCm: _initDefAv.gender === 'female' ? 170 : 180,
+  weightClass: _initDefAv.gender === 'female' ? 'featherweight' : 'welterweight',
   stance: 'orthodox',
-  hairStyle: 'buzz',
+  hairStyle: _initDefAv.gender === 'female' ? 'ponytail' : 'buzz',
   hairColor: '#191412',
   skinTone: '#c98e64',
   gloveColor: '#2467c4',
@@ -592,6 +601,17 @@ function resetStepTriggers() {
   state.impactFlash = 0;
 }
 
+function resetFightersToStance() {
+  attacker.ragdoll.reset();
+  defender.ragdoll.reset();
+  positionFightersByReach();
+  const nowSec = performance.now() / 1000;
+  attacker.applyPose(computeIdlePose(nowSec, 0));
+  defender.applyPose(computeIdlePose(nowSec, 1.8));
+  solveGroundContact(attacker, false, 0);
+  solveGroundContact(defender, false, 0);
+}
+
 function startComboPlayback() {
   state.singleStepMode = false;
   state.stepIndex = 0;
@@ -599,6 +619,7 @@ function startComboPlayback() {
   state.loopPauseTimer = 0;
   state.interStrikeTimer = 0;
   resetStepTriggers();
+  resetFightersToStance();
   setPlaying(true);
 }
 
@@ -611,6 +632,7 @@ function playSingleStep(idx) {
   state.loopPauseTimer = 0;
   state.interStrikeTimer = 0;
   resetStepTriggers();
+  resetFightersToStance();
   setPlaying(true);
 }
 
@@ -622,10 +644,7 @@ function resetPlayback() {
   state.loopPauseTimer = 0;
   state.interStrikeTimer = 0;
   resetStepTriggers();
-  attacker.ragdoll.reset();
-  defender.ragdoll.reset();
-  attacker.resetFootLocks();
-  defender.resetFootLocks();
+  resetFightersToStance();
   vfx.clearTrail();
   defender.setActiveAimSpot(null);
   updateStepHighlight(-1);
@@ -1119,10 +1138,14 @@ function animate(now) {
       vfx.clearTrail();
 
       if (state.loopPauseTimer <= 0) {
+        // Every loop starts completely fresh, identical to pressing the Reset button!
+        resetFightersToStance();
         state.stepIndex = 0;
         state.stepProgress = 0;
         state.interStrikeTimer = 0;
         resetStepTriggers();
+        vfx.clearTrail();
+        defender.setActiveAimSpot(null);
         sound.playBellTick(true);
       }
     } else if (state.interStrikeTimer > 0) {
@@ -1246,8 +1269,9 @@ function animate(now) {
         }
       }
 
-      // 10. Advance step once strike + crisp retraction completes (no bloated dead wait in slow-mo!)
-      const doneAfterRetract = state.collisionU !== null && step.impact !== 'evade' && u >= Math.min(1.0, state.collisionU + 0.34);
+      // 10. Advance step once strike + crisp retraction completes (kicks get full retraction so stance settles cleanly!)
+      const retractDoneWindow = meta.isKick ? 0.44 : 0.34;
+      const doneAfterRetract = state.collisionU !== null && step.impact !== 'evade' && u >= Math.min(1.0, state.collisionU + retractDoneWindow);
       if (state.stepProgress >= 1 || doneAfterRetract) {
         vfx.clearTrail();
         _hasPrevWeaponPos = false;
@@ -1259,7 +1283,8 @@ function animate(now) {
           state.stepProgress = 0;
           state.collisionU = null;
           state.collisionZone = null;
-          state.interStrikeTimer = state.strikeDelaySec;
+          // After a kick/low-kick, guarantee at least 0.20s guard settle so hips & feet square up before the next punch
+          state.interStrikeTimer = meta.isKick ? Math.max(state.strikeDelaySec, 0.20) : state.strikeDelaySec;
         } else if (state.loopEnabled) {
           state.loopPauseTimer = Math.max(0.45, state.strikeDelaySec + 0.45);
           updateStepHighlight(-1);
@@ -1346,6 +1371,7 @@ function animate(now) {
 }
 
 // Initial bootstrap
+setDefenderGhostArms(state.defenderGhostArms);
 applyLanguage();
 syncQuickStanceUI();
 applyViewMode();
