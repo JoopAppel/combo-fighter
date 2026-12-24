@@ -54,7 +54,6 @@ export const AVATAR_CATALOG = [
     glbBase: 'athlete_w',
     normalBase: 'athlete_w',
     headBase: 'athlete_w',
-    isMuayThai: true,
     isFemaleFit: true,
     counterpart: 'muaythai_m'
   },

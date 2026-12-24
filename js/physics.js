@@ -13,8 +13,8 @@ import * as THREE from 'three';
  * 4. Fighter-vs-fighter torso separation preventing body overlap.
  */
 
-export const GLOVE_RADIUS = 0.099;
-export const FOREARM_RADIUS = 0.055;
+export const GLOVE_RADIUS = 0.072;
+export const FOREARM_RADIUS = 0.048;
 
 const _vA = new THREE.Vector3();
 const _vB = new THREE.Vector3();
@@ -382,14 +382,14 @@ export function extractFighterColliders(fighter) {
 
   const headCenter = new THREE.Vector3();
   getP('headCenter', headCenter);
-  const headR = fighter.metrics.headR * 1.06;
+  const headR = fighter.metrics.headR * 0.90;
 
   const torsoBot = new THREE.Vector3();
   const torsoTop = new THREE.Vector3();
   fighter.joints.pelvis.getWorldPosition(torsoBot);
   fighter.joints.neck.getWorldPosition(torsoTop);
   torsoTop.y -= 0.06;
-  const torsoR = 0.155 * (fighter.metrics.torsoW || 1.0);
+  const torsoR = 0.132 * (fighter.metrics.torsoW || 1.0);
 
   const liverCenter = new THREE.Vector3();
   getP('liver', liverCenter);
@@ -420,10 +420,10 @@ export function extractFighterColliders(fighter) {
   return {
     head: { center: headCenter, radius: headR },
     torso: { a: torsoBot, b: torsoTop, radius: torsoR },
-    liver: { center: liverCenter, radius: 0.105 * rScale },
-    body: { center: solarCenter, radius: 0.125 * rScale },
-    leadThigh: { a: leadHip, b: leadKnee, radius: 0.088 * rScale },
-    rearThigh: { a: rearHip, b: rearKnee, radius: 0.088 * rScale },
+    liver: { center: liverCenter, radius: 0.092 * rScale },
+    body: { center: solarCenter, radius: 0.105 * rScale },
+    leadThigh: { a: leadHip, b: leadKnee, radius: 0.078 * rScale },
+    rearThigh: { a: rearHip, b: rearKnee, radius: 0.078 * rScale },
     guardGloves: [
       { side: lead, center: leadGlove, radius: GLOVE_RADIUS },
       { side: rear, center: rearGlove, radius: GLOVE_RADIUS }
@@ -531,31 +531,32 @@ export function resolvePhysicalStrikeTarget(attacker, defender, step, opts = {})
     }
   }
 
-  // 2. Check defender's head sphere (prevents punch from penetrating inside skull)
-  const tHead = sweepSphereVsSphere(sweepStart, rawEnd, GLOVE_RADIUS, def.head.center, def.head.radius);
+  // 2. Check defender's head sphere (allow ~1.6cm leather-padding press so knuckles visibly land on jaw/face!)
+  const cleanHitR = Math.max(0.045, GLOVE_RADIUS - 0.016);
+  const tHead = sweepSphereVsSphere(sweepStart, rawEnd, cleanHitR, def.head.center, def.head.radius);
   if (tHead !== null && tHead < earliestT) {
     earliestT = tHead;
     blockedBy = 'head';
   }
 
-  // 3. Check defender's torso capsule for body/liver shots (prevents punch from going inside chest)
+  // 3. Check defender's torso capsule for body/liver shots (allow snug leather contact on ribs/solar plexus)
   if (step.target === 'liver' || step.target === 'body') {
-    const tTorso = sweepSphereVsCapsule(sweepStart, rawEnd, GLOVE_RADIUS, def.torso.a, def.torso.b, def.torso.radius);
+    const tTorso = sweepSphereVsCapsule(sweepStart, rawEnd, cleanHitR, def.torso.a, def.torso.b, def.torso.radius);
     if (tTorso !== null && tTorso < earliestT) {
       earliestT = tTorso;
       blockedBy = step.target;
     }
   }
 
-  // Compute exact non-penetrating glove CENTER position along the sweep line!
+  // Compute exact physical glove CENTER position along the sweep line!
   const targetPos = new THREE.Vector3().lerpVectors(sweepStart, rawEnd, earliestT);
 
-  // Small 2mm outward clearance if blocked so leather surfaces kiss crisply without z-fighting
-  if (blockedBy) {
+  // Only add tiny 2mm leather clearance on GUARD blocks; clean hits press flush against target!
+  if (blockedBy === 'guard') {
     const backDir = new THREE.Vector3().subVectors(sweepStart, rawEnd);
     if (backDir.lengthSq() > 1e-6) {
       backDir.normalize();
-      targetPos.addScaledVector(backDir, 0.004);
+      targetPos.addScaledVector(backDir, 0.002);
     }
   }
 
@@ -563,10 +564,10 @@ export function resolvePhysicalStrikeTarget(attacker, defender, step, opts = {})
 }
 
 /**
- * POST-IK PHYSICAL GLOVE DEPENETRATION (v3):
+ * POST-IK PHYSICAL GLOVE DEPENETRATION (v4):
  * Checks BOTH of the attacker's boxing gloves against BOTH of the defender's boxing gloves,
- * forearms, and head. When `opts.ignoreDefenderArms` is true, defender gloves/forearms are
- * non-existent so strikes pass cleanly through them.
+ * forearms, and head. Guard blocks stay flush leather-on-leather; clean head/body hits allow
+ * realistic glove padding compression without sinking through the skull or chest.
  */
 export function resolveGloveDepenetration(attacker, defender, poleHintForLead = 'straight', poleHintForRear = 'straight', opts = {}) {
   const ignoreArms = !!opts.ignoreDefenderArms;
@@ -580,13 +581,7 @@ export function resolveGloveDepenetration(attacker, defender, poleHintForLead = 
     { limbKey: 'rearGlove', side: rearSide, pole: poleHintForRear }
   ];
 
-  // Obstacles: defender's head/torso (plus guard gloves & forearms unless ghost arms pass-through is ON!)
-  const sphereObstacles = ignoreArms
-    ? [def.head]
-    : [...def.guardGloves, def.head];
-  const capsuleObstacles = ignoreArms
-    ? [def.torso]
-    : [...def.guardForearms, def.torso];
+  const cleanDepenR = Math.max(0.045, GLOVE_RADIUS - 0.016);
 
   for (let iter = 0; iter < 3; iter++) {
     let anyAdjusted = false;
@@ -610,24 +605,29 @@ export function resolveGloveDepenetration(attacker, defender, poleHintForLead = 
       if (backToAttacker.lengthSq() > 1e-6) backToAttacker.normalize();
       else backToAttacker.set(-1, 0, 0);
 
-      const accumulatePush = (res) => {
+      const accumulatePush = (res, extraMargin) => {
         if (!res.hit || res.penetration <= 0.002) return;
         const pushDir = res.normal.clone();
         // Never allow depenetration to push an attacking glove deeper INTO the defender's guard!
         if (pushDir.dot(backToAttacker) < 0.15) {
           pushDir.addScaledVector(backToAttacker, 0.85).normalize();
         }
-        totalPush.addScaledVector(pushDir, res.penetration + 0.008);
+        totalPush.addScaledVector(pushDir, res.penetration + extraMargin);
         if (res.penetration > maxPen) maxPen = res.penetration;
       };
 
-      for (const ob of sphereObstacles) {
-        accumulatePush(testSphereSphere(gPos, GLOVE_RADIUS, ob.center, ob.radius));
+      if (!ignoreArms) {
+        for (const g of def.guardGloves) {
+          accumulatePush(testSphereSphere(gPos, GLOVE_RADIUS, g.center, g.radius), 0.003);
+        }
+        for (const fa of def.guardForearms) {
+          accumulatePush(testSphereCapsule(gPos, GLOVE_RADIUS, fa.a, fa.b, fa.radius), 0.003);
+        }
       }
 
-      for (const cap of capsuleObstacles) {
-        accumulatePush(testSphereCapsule(gPos, GLOVE_RADIUS, cap.a, cap.b, cap.radius));
-      }
+      // Head & torso use compressed padding radius so gloves physically kiss/press skin without clipping inside
+      accumulatePush(testSphereSphere(gPos, cleanDepenR, def.head.center, def.head.radius), 0.0);
+      accumulatePush(testSphereCapsule(gPos, cleanDepenR, def.torso.a, def.torso.b, def.torso.radius), 0.0);
 
       if (maxPen > 0.002) {
         const resolvedCenter = gPos.add(totalPush);
@@ -643,7 +643,7 @@ export function resolveGloveDepenetration(attacker, defender, poleHintForLead = 
 /**
  * Runs real 3D collision detection between the attacker's active striking limb
  * and the defender's guard & anatomical hurtboxes.
- * When `opts.ignoreDefenderArms` is true, defender gloves & forearms do not exist for collisions.
+ * Uses tight real-mesh contact margins so defender ONLY reacts on genuine physical contact!
  */
 export function detectStrikeCollision(attacker, defender, step, opts = {}) {
   if (!step || step.impact === 'evade') {
@@ -653,50 +653,60 @@ export function detectStrikeCollision(attacker, defender, step, opts = {}) {
   const ignoreArms = !!opts.ignoreDefenderArms;
   const weapon = extractWeaponCollider(attacker, step.limb);
   const def = extractFighterColliders(defender);
-  const wPos = weapon.center;
-  const wR = weapon.radius + 0.014; // contact kiss margin so non-penetrating stops register cleanly!
+  const wR = weapon.radius + 0.008; // tight 8mm leather-to-surface kiss margin!
+
+  // For shin kicks (capsule), sample 3 points along the striking shin so mid/lower shin & instep all register accurately
+  const samplePoints = weapon.type === 'capsule'
+    ? [
+      weapon.center,
+      new THREE.Vector3().lerpVectors(weapon.a, weapon.b, 0.72),
+      new THREE.Vector3().lerpVectors(weapon.a, weapon.b, 0.48)
+    ]
+    : [weapon.center];
 
   const candidates = [];
 
-  // Guard gloves & forearms checked first unless defender ghost-arms pass-through is active
-  if (!ignoreArms && (step.target === 'head' || step.target === 'jawRight' || step.target === 'jawLeft' || step.target === 'body' || step.target === 'liver')) {
-    for (const g of def.guardGloves) {
-      const res = testSphereSphere(wPos, wR, g.center, g.radius);
-      if (res.hit) {
-        candidates.push({ zone: 'guard', guardSide: g.side, priority: 0, ...res });
+  for (const wPos of samplePoints) {
+    // Guard gloves & forearms checked first unless defender ghost-arms pass-through is active
+    if (!ignoreArms && (step.target === 'head' || step.target === 'jawRight' || step.target === 'jawLeft' || step.target === 'body' || step.target === 'liver')) {
+      for (const g of def.guardGloves) {
+        const res = testSphereSphere(wPos, wR, g.center, g.radius);
+        if (res.hit) {
+          candidates.push({ zone: 'guard', guardSide: g.side, priority: 0, ...res });
+        }
+      }
+      for (const fa of def.guardForearms) {
+        const res = testSphereCapsule(wPos, wR, fa.a, fa.b, fa.radius);
+        if (res.hit) {
+          candidates.push({ zone: 'guard', guardSide: fa.side, priority: 0, ...res });
+        }
       }
     }
-    for (const fa of def.guardForearms) {
-      const res = testSphereCapsule(wPos, wR, fa.a, fa.b, fa.radius);
-      if (res.hit) {
-        candidates.push({ zone: 'guard', guardSide: fa.side, priority: 0, ...res });
-      }
+
+    const headRes = testSphereSphere(wPos, wR, def.head.center, def.head.radius);
+    if (headRes.hit) {
+      candidates.push({ zone: 'head', priority: 1, ...headRes });
     }
-  }
 
-  const headRes = testSphereSphere(wPos, wR, def.head.center, def.head.radius);
-  if (headRes.hit) {
-    candidates.push({ zone: 'head', priority: 1, ...headRes });
-  }
+    const liverRes = testSphereSphere(wPos, wR, def.liver.center, def.liver.radius);
+    if (liverRes.hit) {
+      candidates.push({ zone: 'liver', priority: 1, ...liverRes });
+    }
 
-  const liverRes = testSphereSphere(wPos, wR, def.liver.center, def.liver.radius);
-  if (liverRes.hit) {
-    candidates.push({ zone: 'liver', priority: 1, ...liverRes });
-  }
+    const bodyRes = testSphereSphere(wPos, wR, def.body.center, def.body.radius);
+    if (bodyRes.hit) {
+      candidates.push({ zone: 'body', priority: 1, ...bodyRes });
+    }
 
-  const bodyRes = testSphereSphere(wPos, wR, def.body.center, def.body.radius);
-  if (bodyRes.hit) {
-    candidates.push({ zone: 'body', priority: 1, ...bodyRes });
-  }
+    const thighRes = testSphereCapsule(wPos, wR, def.leadThigh.a, def.leadThigh.b, def.leadThigh.radius);
+    if (thighRes.hit) {
+      candidates.push({ zone: 'leadThigh', priority: 1, ...thighRes });
+    }
 
-  const thighRes = testSphereCapsule(wPos, wR, def.leadThigh.a, def.leadThigh.b, def.leadThigh.radius);
-  if (thighRes.hit) {
-    candidates.push({ zone: 'leadThigh', priority: 1, ...thighRes });
-  }
-
-  const torsoRes = testSphereCapsule(wPos, wR, def.torso.a, def.torso.b, def.torso.radius);
-  if (torsoRes.hit) {
-    candidates.push({ zone: 'torso', priority: 2, ...torsoRes });
+    const torsoRes = testSphereCapsule(wPos, wR, def.torso.a, def.torso.b, def.torso.radius);
+    if (torsoRes.hit) {
+      candidates.push({ zone: 'torso', priority: 2, ...torsoRes });
+    }
   }
 
   if (candidates.length > 0) {

@@ -1175,11 +1175,22 @@ function animate(now) {
       state.stepProgress += dt / stepDuration;
       const u = Math.min(1, state.stepProgress);
 
-      // 1. Evaluate base keyframe poses (with crisp contact retraction!)
+      // Tactical setup/distraction strikes (jabs or mid-combo setup shots) use snappier, lighter recoil
+      const isSetupStrike = (step.impact === 'block') ||
+        ((step.strike === 'jab' || step.strike === 'body_jab') && state.stepIndex < combo.steps.length - 1);
+
+      // Natural step-in boost so even shorter-armed fighters genuinely reach & physically touch the target!
+      const reachDeficit = Math.max(0, (defender.metrics.reachM || 0.72) - (attacker.metrics.reachM || 0.72));
+      const reachBoostZ = Math.min(0.24, 0.06 + reachDeficit * 0.95);
+
+      // 1. Evaluate base keyframe poses (3-phase kinetic chain + guard bounce-back / clean follow-through!)
       const { attackerPose, defenderPose, meta, ikWeight } = evaluateStepPoses(step, u, timeSec, {
         intensity: state.intensity,
         weightRatio,
-        collisionU: state.collisionU
+        collisionU: state.collisionU,
+        collisionZone: state.collisionZone,
+        isSetupStrike,
+        reachBoostZ
       });
 
       attacker.applyPose(attackerPose);
@@ -1197,7 +1208,7 @@ function animate(now) {
       solveGroundContact(attacker, isAirborneLeap, dt);
       solveGroundContact(defender, false, dt);
 
-      // 5. Swept-Sphere Physical IK Aiming + Non-Penetrating Glove/Arm Collision Stop (or Ghost Pass-Through!)
+      // 5. Swept-Sphere Physical IK Aiming + True Physical Contact Stop (or Ghost Pass-Through!)
       applyPhysicalStrikeAndDepenetration(step, meta, ikWeight);
 
       // Track live 3D weapon velocity direction so Verlet Active Ragdoll impulses match exact strike angle!
@@ -1220,36 +1231,38 @@ function animate(now) {
       }
 
       // 7. Motion trail during forward extension (clears immediately once retracting after contact!)
-      const isRetractingAfterHit = state.collisionU !== null && u > state.collisionU + 0.05;
-      if (u >= 0.16 && u <= 0.68 && !isRetractingAfterHit && step.impact !== 'evade') {
+      const isRetractingAfterHit = state.collisionU !== null && u > state.collisionU + (state.collisionZone === 'guard' ? 0.01 : 0.06);
+      if (u >= 0.24 && u <= 0.68 && !isRetractingAfterHit && step.impact !== 'evade') {
         vfx.pushTrailPoint(_currWeaponPos, meta.isKick);
       } else {
         vfx.clearTrail();
       }
 
-      // 8. Strike whoosh sound
-      if (u >= 0.20 && state.whooshFiredForStep !== state.stepIndex) {
+      // 8. Strike whoosh sound (fires as arm whip begins in Phase 3)
+      if (u >= 0.25 && state.whooshFiredForStep !== state.stepIndex) {
         state.whooshFiredForStep = state.stepIndex;
-        sound.playWhoosh(meta.isKick, state.intensity, attacker.metrics.massKg);
+        sound.playWhoosh(meta.isKick, isSetupStrike ? state.intensity * 0.65 : state.intensity, attacker.metrics.massKg);
         updateHudForStep(step, false, null);
       }
 
-      // 9. Real-Time 3D Collision Detection + Directional Verlet Active Ragdoll Impulse!
-      if (state.impactFiredForStep !== state.stepIndex && u >= 0.20 && u <= 0.65) {
+      // 9. Strict Real-Time 3D Physical Collision Detection (NO phantom air-hits!)
+      if (state.impactFiredForStep !== state.stepIndex && u >= 0.22 && u <= 0.66) {
         const col = detectStrikeCollision(attacker, defender, step, colOpts);
         const triggerByContact = col.hit;
-        const triggerFallback = u >= 0.50 && (step.impact === 'evade' || col.minDistance < 0.42);
+        const triggerEvade = step.impact === 'evade' && u >= 0.48;
 
-        if (triggerByContact || triggerFallback) {
+        if (triggerByContact || triggerEvade) {
           state.impactFiredForStep = state.stepIndex;
           state.collisionU = u;
           state.collisionZone = col.hit ? col.zone : null;
-          state.impactFlash = step.impact === 'evade' ? 0 : 1.0;
+          state.impactFlash = step.impact === 'evade' ? 0 : (isSetupStrike ? 0.65 : 1.0);
 
           const hitGuardPhysically = !state.defenderGhostArms && col.hit && col.zone === 'guard';
-          const effectivePower = (0.45 + state.intensity * 0.90) * Math.pow(weightRatio, 0.72);
+          const strikeIntensity = isSetupStrike ? state.intensity * 0.50 : state.intensity;
+          const setupPowerScale = isSetupStrike ? 0.45 : 1.0;
+          const effectivePower = (0.45 + state.intensity * 0.90) * Math.pow(weightRatio, 0.72) * setupPowerScale;
 
-          // Inject directional Verlet Active Ragdoll impulse into the defender!
+          // Inject directional Verlet Active Ragdoll impulse ONLY on genuine physical contact!
           if (step.impact !== 'evade') {
             const verletZone = hitGuardPhysically
               ? (col.guardSide === 'R' ? 'guardR' : 'guardL')
@@ -1261,16 +1274,17 @@ function animate(now) {
           if (state.defenderGhostArms && soundKind === 'block') {
             soundKind = (step.target === 'liver' || step.target === 'body') ? 'punch_body' : 'punch_head';
           }
-          sound.playImpact(soundKind, state.intensity, attacker.metrics.massKg);
+          sound.playImpact(soundKind, strikeIntensity, attacker.metrics.massKg);
 
           const contactPos = col.contactPoint || defender.getWorldMarker(step.target);
-          vfx.spawnImpact(contactPos, soundKind, state.intensity, weightRatio);
+          vfx.spawnImpact(contactPos, soundKind, strikeIntensity, weightRatio);
           updateHudForStep(step, true, state.collisionZone);
         }
       }
 
-      // 10. Advance step once strike + crisp retraction completes (kicks get full retraction so stance settles cleanly!)
-      const retractDoneWindow = meta.isKick ? 0.44 : 0.34;
+      // 10. Advance step once strike + retraction completes (guard hits snap straight back immediately!)
+      const hitGuardDone = state.collisionZone === 'guard';
+      const retractDoneWindow = hitGuardDone ? 0.25 : (meta.isKick ? 0.48 : 0.36);
       const doneAfterRetract = state.collisionU !== null && step.impact !== 'evade' && u >= Math.min(1.0, state.collisionU + retractDoneWindow);
       if (state.stepProgress >= 1 || doneAfterRetract) {
         vfx.clearTrail();
@@ -1304,10 +1318,17 @@ function animate(now) {
     if (state.stepProgress > 0 && state.stepProgress < 1) {
       const step = combo.steps[state.stepIndex];
       const u = state.stepProgress;
+      const isSetupStrike = (step.impact === 'block') ||
+        ((step.strike === 'jab' || step.strike === 'body_jab') && state.stepIndex < combo.steps.length - 1);
+      const reachDeficit = Math.max(0, (defender.metrics.reachM || 0.72) - (attacker.metrics.reachM || 0.72));
+      const reachBoostZ = Math.min(0.24, 0.06 + reachDeficit * 0.95);
       const { attackerPose, defenderPose, meta, ikWeight } = evaluateStepPoses(step, u, timeSec, {
         intensity: state.intensity,
         weightRatio,
-        collisionU: state.collisionU
+        collisionU: state.collisionU,
+        collisionZone: state.collisionZone,
+        isSetupStrike,
+        reachBoostZ
       });
       attacker.applyPose(attackerPose);
       defender.applyPose(defenderPose);
