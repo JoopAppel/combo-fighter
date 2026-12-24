@@ -736,7 +736,7 @@ export function evaluateStepPoses(step, u, timeSec, opts) {
   // at `collisionU`, halt all forward extension immediately and snap the limb cleanly back to guard!
   if (collisionU !== null && step.impact !== 'evade' && u > collisionU) {
     const contactPose = sampleForwardPose(Math.min(collisionU, 0.48));
-    const retractWindow = Math.max(0.26, 0.92 - collisionU);
+    const retractWindow = 0.30;
     const retractT = Math.min(1, (u - collisionU) / retractWindow);
     attackerPose = blendPoses(contactPose, idleA, easeOutCubic(retractT));
 

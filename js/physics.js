@@ -95,33 +95,245 @@ function sweepSphereVsCapsule(start, end, rMoving, capA, capB, rCap) {
   return bestT;
 }
 
+const _footYAxis = new THREE.Vector3(0, 1, 0);
+const _footXAxis = new THREE.Vector3(1, 0, 0);
+const _qFootYaw = new THREE.Quaternion();
+const _qFootPitch = new THREE.Quaternion();
+const _qFootWorld = new THREE.Quaternion();
+const _qParentInv = new THREE.Quaternion();
+const _ballLocalVec = new THREE.Vector3();
+const _footFwdVec = new THREE.Vector3();
+const _hipWorldVec = new THREE.Vector3();
+const _pelvisCorrWorld = new THREE.Vector3();
+const _invRootQ = new THREE.Quaternion();
+
+function wrapAngleRad(a) {
+  let r = a;
+  while (r > Math.PI) r -= Math.PI * 2;
+  while (r < -Math.PI) r += Math.PI * 2;
+  return r;
+}
+
 /**
- * Ground Plane Collision Solver (Y = 0 is the ring canvas surface).
+ * 2-Point Ground Plane & Anti-Moonwalk Foot-Locking Solver (Y = 0 ring canvas):
+ *
+ * Enforces authentic martial arts footwork physics on every frame:
+ * 1. Each foot has 2 explicit ground contact points: BALL OF FOOT and HEEL.
+ * 2. When BOTH ball and heel touch the mat, the foot CANNOT rotate (yaw is strictly locked)
+ *    and CANNOT slide ("moonwalk") across the floor.
+ * 3. Rotation (pivoting on hooks, crosses, and kicks) is ONLY allowed when 1 of the contact points
+ *    lifts off the ground (e.g., heel lifts so the foot pivots cleanly around the pinned ball of the foot).
+ * 4. 2-Bone Analytical Leg IK solves hip & knee angles so planted feet stay glued to their exact
+ *    world (X, Z) spot on the canvas.
  */
-export function solveGroundContact(fighter, allowAirborne = false) {
+export function solveGroundContact(fighter, allowAirborne = false, dt = 0.016) {
   fighter.root.updateMatrixWorld(true);
   const sensors = fighter.footSensors;
   if (!sensors || sensors.length === 0) return 0;
 
+  const floorY = 0.003;
+
+  // Step 1: Baseline vertical grounding from FK sensors so we know true heights above canvas
   let minY = Infinity;
   for (let i = 0; i < sensors.length; i++) {
     sensors[i].getWorldPosition(_vA);
     if (_vA.y < minY) minY = _vA.y;
   }
 
-  const floorY = 0.003;
   let liftY = 0;
-
   if (minY < floorY) {
     liftY = floorY - minY;
   } else if (!allowAirborne && minY > floorY && minY < 0.28) {
     liftY = floorY - minY;
   }
-
   if (Math.abs(liftY) > 1e-5) {
     fighter.joints.pelvis.position.y += liftY;
     fighter.root.updateMatrixWorld(true);
   }
+
+  const contacts = fighter.footContacts;
+  const states = fighter.footState;
+  if (!contacts || !contacts.L || !contacts.R || !states) return liftY;
+
+  const sides = ['L', 'R'];
+  const fkData = {};
+
+  // Step 2: Sample FK heel, ball, and desired foot yaw for both feet
+  for (const side of sides) {
+    const c = contacts[side];
+    const heelPos = new THREE.Vector3();
+    const ballPos = new THREE.Vector3();
+    c.heel.getWorldPosition(heelPos);
+    c.ball.getWorldPosition(ballPos);
+
+    const dx = ballPos.x - heelPos.x;
+    const dz = ballPos.z - heelPos.z;
+    const fkYaw = (dx * dx + dz * dz) > 1e-6 ? Math.atan2(dx, dz) : states[side].yaw;
+    const fkMinY = Math.min(heelPos.y, ballPos.y);
+    const fkHeelLift = heelPos.y - ballPos.y;
+    const isAirborne = allowAirborne || fkMinY > 0.105;
+
+    fkData[side] = { heelPos, ballPos, fkYaw, fkMinY, fkHeelLift, isAirborne };
+  }
+
+  const maxLegReach = ((fighter.metrics.thighLen || 0.45) + (fighter.metrics.shinLen || 0.43)) * 0.985;
+  const smoothRate = Math.min(1, Math.max(0.15, dt * 16));
+
+  // Step 3: Update 2-point contact lock state (flat-locked vs single-point pivot vs airborne)
+  const solvedTargets = {};
+  for (const side of sides) {
+    const otherSide = side === 'L' ? 'R' : 'L';
+    const c = contacts[side];
+    const st = states[side];
+    const fk = fkData[side];
+
+    // Capture initial planted stance on first frame or after resetFootLocks()
+    if (!st.initialized) {
+      st.ballWorld.set(fk.ballPos.x, floorY, fk.ballPos.z);
+      st.heelWorld.set(fk.heelPos.x, floorY, fk.heelPos.z);
+      st.yaw = fk.fkYaw;
+      st.pitchRad = 0;
+      st.heelGrounded = true;
+      st.ballGrounded = true;
+      st.wasAirborne = false;
+      st.initialized = true;
+    }
+
+    if (fk.isAirborne) {
+      // Both contact points off the ground (kick / knee / jump) -> free movement in air!
+      st.heelGrounded = false;
+      st.ballGrounded = false;
+      st.pitchRad = 0;
+      st.wasAirborne = true;
+      st.yaw = fk.fkYaw;
+      st.ballWorld.copy(fk.ballPos);
+      st.heelWorld.copy(fk.heelPos);
+      continue;
+    }
+
+    // Just landed after being airborne (e.g. kicking leg returning to mat) -> re-plant cleanly!
+    if (st.wasAirborne) {
+      st.ballWorld.set(fk.ballPos.x, floorY, fk.ballPos.z);
+      st.heelWorld.set(fk.heelPos.x, floorY, fk.heelPos.z);
+      st.yaw = fk.fkYaw;
+      st.pitchRad = 0;
+      st.heelGrounded = true;
+      st.ballGrounded = true;
+      st.wasAirborne = false;
+    }
+
+    // Measure hip distance to the pinned ball of foot to see if heel naturally lifts under reach
+    fighter.joints[`hip${side}`].getWorldPosition(_hipWorldVec);
+    const hipToBall = _hipWorldVec.distanceTo(st.ballWorld);
+    const stretchRatio = hipToBall / maxLegReach;
+
+    const yawDelta = wrapAngleRad(fk.fkYaw - st.yaw);
+    const otherAirborne = fkData[otherSide].isAirborne;
+
+    // Does the strike/pose request pivoting or heel raise?
+    const wantsPivot =
+      fk.fkHeelLift > 0.015 ||
+      Math.abs(yawDelta) > 0.14 ||
+      (otherAirborne && Math.abs(yawDelta) > 0.055) ||
+      stretchRatio > 0.935;
+
+    if (wantsPivot) {
+      // SINGLE-POINT CONTACT (BALL OF FOOT ON FLOOR, HEEL LIFTED):
+      // Foot IS allowed to rotate around the exact pinned ball-of-foot world XZ!
+      st.ballGrounded = true;
+      st.heelGrounded = false;
+
+      const desiredPitch = THREE.MathUtils.clamp(
+        Math.max(0.20, Math.abs(yawDelta) * 0.58, fk.fkHeelLift * 4.2, (stretchRatio - 0.90) * 3.2),
+        0.18,
+        0.54
+      );
+      st.pitchRad += (desiredPitch - st.pitchRad) * smoothRate;
+
+      // Only rotate yaw once heel has actually cleared the ground!
+      if (st.pitchRad >= 0.10) {
+        st.yaw = wrapAngleRad(st.yaw + yawDelta * smoothRate);
+      }
+    } else {
+      // TWO-POINT CONTACT (BOTH BALL AND HEEL ON FLOOR):
+      // Strict Rule: foot CANNOT rotate and CANNOT slide across the canvas!
+      st.ballGrounded = true;
+      st.heelGrounded = true;
+      st.pitchRad += (0 - st.pitchRad) * smoothRate;
+      if (Math.abs(st.pitchRad) < 0.015) st.pitchRad = 0;
+    }
+
+    // Build exact world foot quaternion = rotY(st.yaw) * rotX(st.pitchRad)
+    _qFootYaw.setFromAxisAngle(_footYAxis, st.yaw);
+    _qFootPitch.setFromAxisAngle(_footXAxis, st.pitchRad);
+    _qFootWorld.copy(_qFootYaw).multiply(_qFootPitch);
+
+    // Compute exact ankle world position so ballSensor lands on pinned st.ballWorld (Y = floorY)!
+    _ballLocalVec.set(0, c.soleY, c.ballZ).applyQuaternion(_qFootWorld);
+    const targetAnkle = new THREE.Vector3().subVectors(st.ballWorld, _ballLocalVec);
+
+    // Update heel world position for reference
+    const heelLocal = new THREE.Vector3(0, c.soleY, c.heelZ).applyQuaternion(_qFootWorld);
+    st.heelWorld.copy(targetAnkle).add(heelLocal);
+
+    const fwdDir = new THREE.Vector3(0, 0, 1).applyQuaternion(_qFootYaw).normalize();
+    solvedTargets[side] = {
+      targetAnkle,
+      footWorldQuat: _qFootWorld.clone(),
+      fwdDir
+    };
+  }
+
+  // Step 4: Pelvis reach clamp so planted feet NEVER detach or stretch awkwardly during big lunges
+  _pelvisCorrWorld.set(0, 0, 0);
+  let corrCount = 0;
+  for (const side of sides) {
+    const tgt = solvedTargets[side];
+    if (!tgt) continue;
+    fighter.joints[`hip${side}`].getWorldPosition(_hipWorldVec);
+    const toAnkle = _vB.subVectors(tgt.targetAnkle, _hipWorldVec);
+    const dist = toAnkle.length();
+    if (dist > maxLegReach && dist > 1e-5) {
+      const excess = dist - maxLegReach;
+      _pelvisCorrWorld.addScaledVector(toAnkle, excess / dist);
+      corrCount++;
+    }
+  }
+  if (corrCount > 0) {
+    _pelvisCorrWorld.divideScalar(corrCount);
+    _invRootQ.copy(fighter.root.getWorldQuaternion(_qParentInv)).invert();
+    _pelvisCorrWorld.applyQuaternion(_invRootQ);
+    fighter.joints.pelvis.position.add(_pelvisCorrWorld);
+    fighter.root.updateMatrixWorld(true);
+  }
+
+  // Step 5: Solve 2-Bone Analytical Leg IK & lock foot world orientation for every grounded foot!
+  for (const side of sides) {
+    const tgt = solvedTargets[side];
+    if (!tgt) continue;
+    fighter.solveLegIK(side, tgt.targetAnkle, tgt.fwdDir);
+
+    const footJoint = fighter.joints[`foot${side}`];
+    if (footJoint && footJoint.parent) {
+      footJoint.parent.updateMatrixWorld(true);
+      _qParentInv.copy(footJoint.parent.getWorldQuaternion(_qFootYaw)).invert();
+      footJoint.quaternion.copy(_qParentInv).multiply(tgt.footWorldQuat);
+      footJoint.updateMatrixWorld(true);
+    }
+  }
+
+  // Final safety check so no airborne or stance toe ever dips below Y = 0
+  fighter.root.updateMatrixWorld(true);
+  let postMinY = Infinity;
+  for (let i = 0; i < sensors.length; i++) {
+    sensors[i].getWorldPosition(_vA);
+    if (_vA.y < postMinY) postMinY = _vA.y;
+  }
+  if (postMinY < floorY - 0.002) {
+    fighter.joints.pelvis.position.y += (floorY - postMinY);
+    fighter.root.updateMatrixWorld(true);
+  }
+
   return liftY;
 }
 
@@ -244,7 +456,8 @@ export function extractWeaponCollider(attacker, limbKey) {
  *
  * Returns: { targetPos: THREE.Vector3, blockedBy: 'guard' | 'head' | 'body' | null }
  */
-export function resolvePhysicalStrikeTarget(attacker, defender, step) {
+export function resolvePhysicalStrikeTarget(attacker, defender, step, opts = {}) {
+  const ignoreArms = !!opts.ignoreDefenderArms;
   attacker.root.updateMatrixWorld(true);
   defender.root.updateMatrixWorld(true);
 
@@ -275,20 +488,21 @@ export function resolvePhysicalStrikeTarget(attacker, defender, step) {
   let earliestT = 1.0;
   let blockedBy = null;
 
-  // 1. Always check defender's boxing gloves & forearms along the strike path!
-  //    Even if the jab aims at the face, hitting a raised guard glove physically blocks it!
-  for (const g of def.guardGloves) {
-    const t = sweepSphereVsSphere(sweepStart, rawEnd, GLOVE_RADIUS, g.center, g.radius);
-    if (t !== null && t < earliestT) {
-      earliestT = t;
-      blockedBy = 'guard';
+  // 1. Check defender's boxing gloves & forearms along the strike path (skipped when ghost arms pass-through is ON!)
+  if (!ignoreArms) {
+    for (const g of def.guardGloves) {
+      const t = sweepSphereVsSphere(sweepStart, rawEnd, GLOVE_RADIUS, g.center, g.radius);
+      if (t !== null && t < earliestT) {
+        earliestT = t;
+        blockedBy = 'guard';
+      }
     }
-  }
-  for (const fa of def.guardForearms) {
-    const t = sweepSphereVsCapsule(sweepStart, rawEnd, GLOVE_RADIUS, fa.a, fa.b, fa.radius);
-    if (t !== null && t < earliestT) {
-      earliestT = t;
-      blockedBy = 'guard';
+    for (const fa of def.guardForearms) {
+      const t = sweepSphereVsCapsule(sweepStart, rawEnd, GLOVE_RADIUS, fa.a, fa.b, fa.radius);
+      if (t !== null && t < earliestT) {
+        earliestT = t;
+        blockedBy = 'guard';
+      }
     }
   }
 
@@ -326,11 +540,11 @@ export function resolvePhysicalStrikeTarget(attacker, defender, step) {
 /**
  * POST-IK PHYSICAL GLOVE DEPENETRATION (v3):
  * Checks BOTH of the attacker's boxing gloves against BOTH of the defender's boxing gloves,
- * forearms, and head. If any overlap remains (e.g. during windup, retraction, or close guard),
- * pushes the offending glove cleanly outside the collider surface along the exact normal and
- * re-solves the arm via IK so gloves NEVER slide through each other or through arms!
+ * forearms, and head. When `opts.ignoreDefenderArms` is true, defender gloves/forearms are
+ * non-existent so strikes pass cleanly through them.
  */
-export function resolveGloveDepenetration(attacker, defender, poleHintForLead = 'straight', poleHintForRear = 'straight') {
+export function resolveGloveDepenetration(attacker, defender, poleHintForLead = 'straight', poleHintForRear = 'straight', opts = {}) {
+  const ignoreArms = !!opts.ignoreDefenderArms;
   const def = extractFighterColliders(defender);
   const mirror = attacker.config.stance === 'southpaw';
   const leadSide = mirror ? 'R' : 'L';
@@ -341,15 +555,13 @@ export function resolveGloveDepenetration(attacker, defender, poleHintForLead = 
     { limbKey: 'rearGlove', side: rearSide, pole: poleHintForRear }
   ];
 
-  // Obstacles: defender's 2 gloves, 2 forearms, and head
-  const sphereObstacles = [
-    ...def.guardGloves,
-    def.head
-  ];
-  const capsuleObstacles = [
-    ...def.guardForearms,
-    def.torso
-  ];
+  // Obstacles: defender's head/torso (plus guard gloves & forearms unless ghost arms pass-through is ON!)
+  const sphereObstacles = ignoreArms
+    ? [def.head]
+    : [...def.guardGloves, def.head];
+  const capsuleObstacles = ignoreArms
+    ? [def.torso]
+    : [...def.guardForearms, def.torso];
 
   for (let iter = 0; iter < 3; iter++) {
     let anyAdjusted = false;
@@ -406,13 +618,14 @@ export function resolveGloveDepenetration(attacker, defender, poleHintForLead = 
 /**
  * Runs real 3D collision detection between the attacker's active striking limb
  * and the defender's guard & anatomical hurtboxes.
- * Includes a tiny 1.5cm contact-touch tolerance so flush leather-on-leather stops still register crisp contact!
+ * When `opts.ignoreDefenderArms` is true, defender gloves & forearms do not exist for collisions.
  */
-export function detectStrikeCollision(attacker, defender, step) {
+export function detectStrikeCollision(attacker, defender, step, opts = {}) {
   if (!step || step.impact === 'evade') {
     return { hit: false, zone: null, contactPoint: null, penetration: 0, minDistance: 99 };
   }
 
+  const ignoreArms = !!opts.ignoreDefenderArms;
   const weapon = extractWeaponCollider(attacker, step.limb);
   const def = extractFighterColliders(defender);
   const wPos = weapon.center;
@@ -420,8 +633,8 @@ export function detectStrikeCollision(attacker, defender, step) {
 
   const candidates = [];
 
-  // Guard gloves & forearms ALWAYS checked first for upper/mid strikes — a face jab hitting a glove = GUARD!
-  if (step.target === 'head' || step.target === 'jawRight' || step.target === 'jawLeft' || step.target === 'body' || step.target === 'liver') {
+  // Guard gloves & forearms checked first unless defender ghost-arms pass-through is active
+  if (!ignoreArms && (step.target === 'head' || step.target === 'jawRight' || step.target === 'jawLeft' || step.target === 'body' || step.target === 'liver')) {
     for (const g of def.guardGloves) {
       const res = testSphereSphere(wPos, wR, g.center, g.radius);
       if (res.hit) {

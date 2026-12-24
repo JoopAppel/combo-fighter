@@ -43,3 +43,5 @@ Then open `http://localhost:8080` in your browser.
 ## Credits & Licenses
 
 - 3D human character models in `art/fighters/` are derived from the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox) (MIT License; see `art/fighters/LICENSE_Rocketbox.txt`).
+- 3D boxing gloves model in `art/gloves/` is derived from ["boxing gloves"](https://sketchfab.com/3d-models/boxing-gloves-9d244a5bfaf84ea398cff99154e99eab) by [ayumi ikeda](https://sketchfab.com/rxf10240) on Sketchfab, licensed under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
+

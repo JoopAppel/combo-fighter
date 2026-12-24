@@ -30,12 +30,14 @@ const FIGHTER_PRESETS = {
   balanced: { avatarId: 'muaythai_m', gender: 'male', heightCm: 180, weightClass: 'welterweight', hairStyle: 'short', hairColor: '#241811', skinTone: '#e4b38f', shortsColor: '#8c1d1d' },
   heavy: { avatarId: 'boxer_m', gender: 'male', heightCm: 196, weightClass: 'heavyweight', hairStyle: 'buzz', hairColor: '#191412', skinTone: '#c98e64' },
   light: { avatarId: 'kickboxer_m', gender: 'male', heightCm: 168, weightClass: 'featherweight', hairStyle: 'spiky', hairColor: '#3d281a', skinTone: '#e4b38f' },
-  female: { avatarId: 'fighter_w', gender: 'female', heightCm: 170, weightClass: 'featherweight', hairStyle: 'ponytail', hairColor: '#7a4b25', skinTone: '#f5d0b5' }
+  female: { avatarId: 'muaythai_w', gender: 'female', heightCm: 170, weightClass: 'featherweight', hairStyle: 'ponytail', hairColor: '#7a4b25', skinTone: '#f5d0b5', shortsColor: '#8c1d1d' }
 };
 
 // =========================================================================
 // APPLICATION STATE
 // =========================================================================
+const urlModeParam = (new URLSearchParams(window.location.search).get('mode') || '').toLowerCase();
+
 const state = {
   lang: 'nl',
   activeTab: 'dojo',
@@ -45,9 +47,14 @@ const state = {
   filteredCombos: [...COMBINATIONS],
   comboIndex: 0,
 
+  viewMode: (urlModeParam === 'pc' || urlModeParam === 'desktop')
+    ? 'pc'
+    : (urlModeParam === 'mobile' ? 'mobile' : 'auto'),
+
   isPlaying: false,
   loopEnabled: true,
   loopPauseTimer: 0,
+  interStrikeTimer: 0,
   stepIndex: 0,
   stepProgress: 0,
   singleStepMode: false,
@@ -60,10 +67,12 @@ const state = {
   impactFlash: 0,
 
   intensity: 0.75,
-  speed: 1.0,
+  speed: 0.25,
+  strikeDelaySec: 0.25,
   mirrorMode: false,
   trailsEnabled: true,
   aimSpotsEnabled: true,
+  defenderGhostArms: false,
   sfxEnabled: true,
   activeCameraPreset: 'side'
 };
@@ -117,6 +126,7 @@ function enterDojo(lang) {
   sound.stopTitleMusic();
   sound.playEnterDojoChime();
   applyLanguage();
+  applyViewMode();
   splashEl.classList.add('fade-out');
   setTimeout(() => {
     splashEl.classList.add('hidden');
@@ -196,6 +206,8 @@ function positionFightersByReach() {
   attacker.root.rotation.y = Math.PI / 2;
   defender.root.position.set(halfDist, 0, 0);
   defender.root.rotation.y = -Math.PI / 2;
+  attacker.resetFootLocks();
+  defender.resetFootLocks();
 }
 positionFightersByReach();
 
@@ -228,15 +240,44 @@ controls.addEventListener('start', () => {
   camLerpGoal = null;
 });
 
+function applyViewMode() {
+  const isMobile = state.viewMode === 'mobile' || (state.viewMode === 'auto' && window.innerWidth <= 768);
+  document.body.classList.toggle('mobile-mode', isMobile);
+  if (!isMobile) {
+    const drawer = document.getElementById('mobile-quick-drawer');
+    if (drawer) drawer.classList.add('hidden');
+    const optBtn = document.getElementById('btn-mobile-options');
+    if (optBtn) optBtn.classList.remove('active');
+  }
+  resizeRenderer();
+}
+
+function setViewMode(mode) {
+  state.viewMode = mode;
+  try {
+    const url = new URL(window.location.href);
+    if (mode === 'auto') url.searchParams.delete('mode');
+    else url.searchParams.set('mode', mode);
+    window.history.replaceState({}, '', url.toString());
+  } catch { /* ignore history restrictions on file:// */ }
+  applyViewMode();
+}
+
 function resizeRenderer() {
   const rect = container.getBoundingClientRect();
   const w = Math.max(200, rect.width);
   const h = Math.max(200, rect.height);
   camera.aspect = w / h;
+  camera.fov = camera.aspect < 0.85
+    ? Math.min(60, 42 + (0.85 - camera.aspect) * 40)
+    : 42;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h, false);
 }
-window.addEventListener('resize', resizeRenderer);
+window.addEventListener('resize', () => {
+  if (state.viewMode === 'auto') applyViewMode();
+  else resizeRenderer();
+});
 new ResizeObserver(resizeRenderer).observe(container);
 
 // =========================================================================
@@ -273,6 +314,23 @@ function syncAimSpotsToggleUI() {
   document.getElementById('lbl-aim-spots').textContent = state.aimSpotsEnabled ? tr.aimSpotsOn : tr.aimSpotsOff;
   document.getElementById('chk-aim-spots').checked = state.aimSpotsEnabled;
   document.getElementById('lbl-chk-aim-spots').textContent = tr.aimSpotsLabel;
+  const mChk = document.getElementById('m-chk-aim-spots');
+  if (mChk) mChk.checked = state.aimSpotsEnabled;
+  const mLbl = document.getElementById('lbl-m-aim-spots');
+  if (mLbl) mLbl.textContent = tr.aimSpotsLabel;
+}
+
+function syncGhostArmsToggleUI() {
+  const tr = t();
+  const on = state.defenderGhostArms;
+  document.getElementById('btn-ghost-arms').classList.toggle('active-cyan', on);
+  document.getElementById('lbl-ghost-arms').textContent = on ? tr.ghostArmsOn : tr.ghostArmsOff;
+  document.getElementById('chk-ghost-arms').checked = on;
+  document.getElementById('lbl-chk-ghost-arms').textContent = tr.ghostArmsLabel;
+  const mChk = document.getElementById('m-chk-ghost-arms');
+  if (mChk) mChk.checked = on;
+  const mLbl = document.getElementById('lbl-m-ghost-arms');
+  if (mLbl) mLbl.textContent = tr.ghostArmsOn;
 }
 
 function applyLanguage() {
@@ -287,6 +345,16 @@ function applyLanguage() {
   document.getElementById('lbl-sfx').textContent = state.sfxEnabled ? tr.soundOn : tr.soundOff;
   document.getElementById('btn-lang-toggle').textContent = state.lang === 'nl' ? '🇳🇱 NL' : '🇺🇸 EN';
   syncAimSpotsToggleUI();
+  syncGhostArmsToggleUI();
+
+  const pcLbl = document.getElementById('lbl-pc-link');
+  if (pcLbl) pcLbl.textContent = tr.mobilePcLink;
+  const mobLbl = document.getElementById('lbl-mobile-link');
+  if (mobLbl) mobLbl.textContent = tr.mobileModeLink;
+  const mSpeedLbl = document.getElementById('lbl-m-speed');
+  if (mSpeedLbl) mSpeedLbl.textContent = tr.speedLabel;
+  const mDelayLbl = document.getElementById('lbl-m-delay');
+  if (mDelayLbl) mDelayLbl.textContent = tr.strikeDelayLabel;
 
   document.getElementById('cam-side').textContent = tr.camSide;
   document.getElementById('cam-shoulder').textContent = tr.camShoulder;
@@ -307,10 +375,13 @@ function applyLanguage() {
   document.querySelector('[data-diff="pro"]').textContent = tr.diffPro;
 
   document.getElementById('lbl-play').textContent = state.isPlaying ? tr.pause : tr.play;
+  const mPlayLbl = document.getElementById('lbl-mobile-play');
+  if (mPlayLbl) mPlayLbl.textContent = state.isPlaying ? tr.pause : tr.play;
   document.getElementById('lbl-loop').textContent = tr.loop;
   document.getElementById('lbl-steps-title').textContent = tr.stepSequence;
   document.getElementById('lbl-intensity').textContent = tr.intensityLabel;
   document.getElementById('lbl-speed').textContent = tr.speedLabel;
+  document.getElementById('lbl-strike-delay').textContent = tr.strikeDelayLabel;
   document.getElementById('lbl-stance-quick').textContent = tr.stanceAttacker;
   document.getElementById('btn-stance-ortho').textContent = tr.orthodox;
   document.getElementById('btn-stance-south').textContent = tr.southpaw;
@@ -399,16 +470,21 @@ function refreshComboDropdown() {
   if (state.filteredCombos.length === 0) state.filteredCombos = [...COMBINATIONS];
   if (state.comboIndex >= state.filteredCombos.length) state.comboIndex = 0;
 
-  const sel = document.getElementById('combo-select');
-  sel.innerHTML = '';
-  state.filteredCombos.forEach((c, idx) => {
-    const opt = document.createElement('option');
-    opt.value = String(idx);
-    const badge = c.discipline === 'kickboxing' ? '[KB]' : '[BOX]';
-    opt.textContent = `${badge} ${c.name[state.lang]}`;
-    sel.appendChild(opt);
-  });
-  sel.value = String(state.comboIndex);
+  const fillSelect = (sel) => {
+    if (!sel) return;
+    sel.innerHTML = '';
+    state.filteredCombos.forEach((c, idx) => {
+      const opt = document.createElement('option');
+      opt.value = String(idx);
+      const badge = c.discipline === 'kickboxing' ? '[KB]' : '[BOX]';
+      opt.textContent = `${badge} ${c.name[state.lang]}`;
+      sel.appendChild(opt);
+    });
+    sel.value = String(state.comboIndex);
+  };
+
+  fillSelect(document.getElementById('combo-select'));
+  fillSelect(document.getElementById('mobile-combo-select'));
   document.getElementById('lbl-combo-count').textContent = t().combosCount(state.filteredCombos.length);
 }
 
@@ -450,12 +526,33 @@ function updateStepHighlight(activeIdx) {
 function updateSliderDisplays() {
   const pct = Math.round(state.intensity * 100);
   document.getElementById('val-intensity').textContent = `${pct}% — ${getIntensityDescriptor(state.intensity)}`;
-  document.getElementById('val-speed').textContent = `${state.speed.toFixed(2)}×`;
+
+  const speedPct = Math.round(state.speed * 100);
+  document.getElementById('val-speed').textContent = `${speedPct}% (${state.speed.toFixed(2)}×)`;
   document.getElementById('slider-speed').value = String(state.speed);
+  const mSpeedSlider = document.getElementById('m-slider-speed');
+  if (mSpeedSlider) mSpeedSlider.value = String(state.speed);
+  const mSpeedVal = document.getElementById('val-m-speed');
+  if (mSpeedVal) mSpeedVal.textContent = `${speedPct}%`;
 
   document.querySelectorAll('.speed-preset-btn').forEach((btn) => {
     const v = Number(btn.dataset.speed);
     btn.classList.toggle('active', Math.abs(v - state.speed) < 0.01);
+  });
+
+  const delayTxt = state.strikeDelaySec <= 0.005
+    ? `0.00 s (${t().strikeDelayInstant})`
+    : `${state.strikeDelaySec.toFixed(2)} s`;
+  document.getElementById('val-strike-delay').textContent = delayTxt;
+  document.getElementById('slider-strike-delay').value = String(state.strikeDelaySec);
+  const mDelaySlider = document.getElementById('m-slider-delay');
+  if (mDelaySlider) mDelaySlider.value = String(state.strikeDelaySec);
+  const mDelayVal = document.getElementById('val-m-delay');
+  if (mDelayVal) mDelayVal.textContent = `${state.strikeDelaySec.toFixed(2)}s`;
+
+  document.querySelectorAll('.delay-preset-btn').forEach((btn) => {
+    const v = Number(btn.dataset.delay);
+    btn.classList.toggle('active', Math.abs(v - state.strikeDelaySec) < 0.01);
   });
 }
 
@@ -476,6 +573,14 @@ function setPlaying(playing) {
   playBtn.innerHTML = playing
     ? `⏸ <span id="lbl-play">${t().pause}</span>`
     : `▶ <span id="lbl-play">${t().play}</span>`;
+
+  const mPlayBtn = document.getElementById('btn-mobile-play');
+  if (mPlayBtn) {
+    mPlayBtn.classList.toggle('playing', playing);
+    mPlayBtn.innerHTML = playing
+      ? `⏸ <span id="lbl-mobile-play">${t().pause}</span>`
+      : `▶ <span id="lbl-mobile-play">${t().play}</span>`;
+  }
   if (!playing) vfx.clearTrail();
 }
 
@@ -492,6 +597,7 @@ function startComboPlayback() {
   state.stepIndex = 0;
   state.stepProgress = 0;
   state.loopPauseTimer = 0;
+  state.interStrikeTimer = 0;
   resetStepTriggers();
   setPlaying(true);
 }
@@ -503,6 +609,7 @@ function playSingleStep(idx) {
   state.stepIndex = clamped;
   state.stepProgress = 0;
   state.loopPauseTimer = 0;
+  state.interStrikeTimer = 0;
   resetStepTriggers();
   setPlaying(true);
 }
@@ -513,9 +620,12 @@ function resetPlayback() {
   state.stepIndex = 0;
   state.stepProgress = 0;
   state.loopPauseTimer = 0;
+  state.interStrikeTimer = 0;
   resetStepTriggers();
   attacker.ragdoll.reset();
   defender.ragdoll.reset();
+  attacker.resetFootLocks();
+  defender.resetFootLocks();
   vfx.clearTrail();
   defender.setActiveAimSpot(null);
   updateStepHighlight(-1);
@@ -630,8 +740,38 @@ function setAimSpotsEnabled(enabled) {
   syncAimSpotsToggleUI();
 }
 
+function setDefenderGhostArms(enabled) {
+  state.defenderGhostArms = enabled;
+  defender.setArmsOpacity(enabled ? 0.20 : 1.0);
+  syncGhostArmsToggleUI();
+}
+
 document.getElementById('btn-aim-spots').addEventListener('click', () => setAimSpotsEnabled(!state.aimSpotsEnabled));
 document.getElementById('chk-aim-spots').addEventListener('change', (e) => setAimSpotsEnabled(e.target.checked));
+document.getElementById('m-chk-aim-spots')?.addEventListener('change', (e) => setAimSpotsEnabled(e.target.checked));
+
+document.getElementById('btn-ghost-arms').addEventListener('click', () => setDefenderGhostArms(!state.defenderGhostArms));
+document.getElementById('chk-ghost-arms').addEventListener('change', (e) => setDefenderGhostArms(e.target.checked));
+document.getElementById('m-chk-ghost-arms')?.addEventListener('change', (e) => setDefenderGhostArms(e.target.checked));
+
+// Mobile / PC view mode links (work both as URLs ?mode=pc / ?mode=mobile and instant SPA toggles!)
+document.getElementById('link-pc-version')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  setViewMode('pc');
+});
+document.getElementById('link-mobile-version')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  setViewMode('mobile');
+});
+
+document.getElementById('btn-mobile-options')?.addEventListener('click', () => {
+  const drawer = document.getElementById('mobile-quick-drawer');
+  const btn = document.getElementById('btn-mobile-options');
+  if (!drawer) return;
+  const open = drawer.classList.toggle('hidden');
+  btn?.classList.toggle('active', !open);
+  setTimeout(resizeRenderer, 15);
+});
 
 document.getElementById('btn-mirror').addEventListener('click', () => {
   state.mirrorMode = !state.mirrorMode;
@@ -688,27 +828,32 @@ document.querySelectorAll('#difficulty-filters .pill-btn').forEach((btn) => {
   });
 });
 
-document.getElementById('combo-select').addEventListener('change', (e) => {
-  state.comboIndex = Number(e.target.value);
+function selectComboIndex(idx) {
+  state.comboIndex = idx;
+  const sel = document.getElementById('combo-select');
+  const mSel = document.getElementById('mobile-combo-select');
+  if (sel) sel.value = String(idx);
+  if (mSel) mSel.value = String(idx);
   resetPlayback();
   renderCurrentComboDetails();
+}
+
+document.getElementById('combo-select').addEventListener('change', (e) => {
+  selectComboIndex(Number(e.target.value));
+});
+document.getElementById('mobile-combo-select')?.addEventListener('change', (e) => {
+  selectComboIndex(Number(e.target.value));
 });
 
 document.getElementById('btn-prev-combo').addEventListener('click', () => {
-  state.comboIndex = (state.comboIndex - 1 + state.filteredCombos.length) % state.filteredCombos.length;
-  document.getElementById('combo-select').value = String(state.comboIndex);
-  resetPlayback();
-  renderCurrentComboDetails();
+  selectComboIndex((state.comboIndex - 1 + state.filteredCombos.length) % state.filteredCombos.length);
 });
 
 document.getElementById('btn-next-combo').addEventListener('click', () => {
-  state.comboIndex = (state.comboIndex + 1) % state.filteredCombos.length;
-  document.getElementById('combo-select').value = String(state.comboIndex);
-  resetPlayback();
-  renderCurrentComboDetails();
+  selectComboIndex((state.comboIndex + 1) % state.filteredCombos.length);
 });
 
-document.getElementById('btn-play').addEventListener('click', () => {
+function togglePlayPause() {
   if (state.isPlaying) {
     setPlaying(false);
   } else if (state.stepProgress > 0 && state.stepProgress < 1) {
@@ -716,7 +861,10 @@ document.getElementById('btn-play').addEventListener('click', () => {
   } else {
     startComboPlayback();
   }
-});
+}
+
+document.getElementById('btn-play').addEventListener('click', togglePlayPause);
+document.getElementById('btn-mobile-play')?.addEventListener('click', togglePlayPause);
 
 document.getElementById('btn-loop').addEventListener('click', () => {
   state.loopEnabled = !state.loopEnabled;
@@ -748,10 +896,30 @@ document.getElementById('slider-speed').addEventListener('input', (e) => {
   state.speed = Number(e.target.value);
   updateSliderDisplays();
 });
+document.getElementById('m-slider-speed')?.addEventListener('input', (e) => {
+  state.speed = Number(e.target.value);
+  updateSliderDisplays();
+});
 
 document.querySelectorAll('.speed-preset-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     state.speed = Number(btn.dataset.speed);
+    updateSliderDisplays();
+  });
+});
+
+document.getElementById('slider-strike-delay').addEventListener('input', (e) => {
+  state.strikeDelaySec = Number(e.target.value);
+  updateSliderDisplays();
+});
+document.getElementById('m-slider-delay')?.addEventListener('input', (e) => {
+  state.strikeDelaySec = Number(e.target.value);
+  updateSliderDisplays();
+});
+
+document.querySelectorAll('.delay-preset-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.strikeDelaySec = Number(btn.dataset.delay);
     updateSliderDisplays();
   });
 });
@@ -799,8 +967,18 @@ document.getElementById('f-preset').addEventListener('change', (e) => {
   }
 });
 
-document.getElementById('f-gender-male').addEventListener('click', () => updateEditedFighter({ gender: 'male' }));
-document.getElementById('f-gender-female').addEventListener('click', () => updateEditedFighter({ gender: 'female' }));
+function setEditedGender(targetGender) {
+  const cfg = getEditedFighter().config;
+  const partial = { gender: targetGender };
+  const meta = AVATAR_CATALOG.find((a) => a.id === cfg.avatarId);
+  if (meta && meta.id !== 'procedural' && meta.defaultGender !== targetGender && meta.counterpart) {
+    partial.avatarId = meta.counterpart;
+  }
+  updateEditedFighter(partial);
+}
+
+document.getElementById('f-gender-male').addEventListener('click', () => setEditedGender('male'));
+document.getElementById('f-gender-female').addEventListener('click', () => setEditedGender('female'));
 document.getElementById('f-stance-ortho').addEventListener('click', () => updateEditedFighter({ stance: 'orthodox' }));
 document.getElementById('f-stance-south').addEventListener('click', () => updateEditedFighter({ stance: 'southpaw' }));
 
@@ -819,7 +997,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.code === 'Space') {
     e.preventDefault();
-    document.getElementById('btn-play').click();
+    togglePlayPause();
   } else if (e.code === 'ArrowRight') {
     document.getElementById('btn-step-next').click();
   } else if (e.code === 'ArrowLeft') {
@@ -842,7 +1020,8 @@ function updateHudForStep(step, showImpactBadge, detectedZone = null) {
   let badgeHtml = '';
 
   if (showImpactBadge) {
-    if (detectedZone === 'guard' || step.impact === 'block') {
+    const isBlocked = !state.defenderGhostArms && (detectedZone === 'guard' || step.impact === 'block');
+    if (isBlocked) {
       badgeHtml = `<span class="impact-badge block">${tr.impactBlocked}</span>`;
     } else if (step.impact === 'evade') {
       badgeHtml = `<span class="impact-badge evade">${tr.impactEvade}</span>`;
@@ -869,16 +1048,17 @@ function updateHudForStep(step, showImpactBadge, detectedZone = null) {
 }
 
 /**
- * Applies physical IK aiming + swept-sphere guard/body stop + post-IK glove depenetration
- * so boxing gloves physically collide leather-on-leather and NEVER pass through gloves or forearms!
+ * Applies physical IK aiming + swept-sphere guard/body stop + post-IK glove depenetration.
+ * When `state.defenderGhostArms` is enabled, defender arms/gloves are ignored so punches pass right through!
  */
 function applyPhysicalStrikeAndDepenetration(step, meta, ikWeight) {
+  const colOpts = { ignoreDefenderArms: state.defenderGhostArms };
   let leadPole = 'straight';
   let rearPole = 'straight';
 
   if (ikWeight > 0.01 && step.impact !== 'evade') {
     if (meta.useArmIK) {
-      const { targetPos } = resolvePhysicalStrikeTarget(attacker, defender, step);
+      const { targetPos } = resolvePhysicalStrikeTarget(attacker, defender, step, colOpts);
       attacker.solveArmIK(step.limb, targetPos, ikWeight, meta.poleHint);
       if (step.limb === 'leadGlove') leadPole = meta.poleHint;
       else rearPole = meta.poleHint;
@@ -888,8 +1068,8 @@ function applyPhysicalStrikeAndDepenetration(step, meta, ikWeight) {
     }
   }
 
-  // Always enforce glove-vs-glove, glove-vs-forearm, and glove-vs-head depenetration!
-  resolveGloveDepenetration(attacker, defender, leadPole, rearPole);
+  // Enforce depenetration (skips defender guard gloves & forearms when ghost arms pass-through is ON!)
+  resolveGloveDepenetration(attacker, defender, leadPole, rearPole, colOpts);
 }
 
 const _prevWeaponPos = new THREE.Vector3();
@@ -919,6 +1099,7 @@ function animate(now) {
 
   const combo = getCurrentCombo();
   const { weightRatio } = getPhysicsMetrics();
+  const colOpts = { ignoreDefenderArms: state.defenderGhostArms };
   // Time-scale Verlet physics smoothly with slow-motion playback so hair & whiplash look cinematic!
   const verletDt = state.isPlaying ? dt * Math.max(0.22, Math.min(1.25, state.speed)) : dt;
 
@@ -930,18 +1111,38 @@ function animate(now) {
       defender.applyPose(computeIdlePose(timeSec, 1.8));
       attacker.applyActiveRagdollOffsets();
       defender.applyActiveRagdollOffsets();
-      solveGroundContact(attacker, false);
-      solveGroundContact(defender, false);
+      solveGroundContact(attacker, false, dt);
+      solveGroundContact(defender, false, dt);
       resolveBodySeparation(attacker, defender);
-      resolveGloveDepenetration(attacker, defender);
+      resolveGloveDepenetration(attacker, defender, 'straight', 'straight', colOpts);
       defender.setActiveAimSpot(null);
       vfx.clearTrail();
 
       if (state.loopPauseTimer <= 0) {
         state.stepIndex = 0;
         state.stepProgress = 0;
+        state.interStrikeTimer = 0;
         resetStepTriggers();
         sound.playBellTick(true);
+      }
+    } else if (state.interStrikeTimer > 0) {
+      // User-controlled real-time pause between consecutive strikes (independent of slow-mo speed!)
+      state.interStrikeTimer = Math.max(0, state.interStrikeTimer - dt);
+      _hasPrevWeaponPos = false;
+      attacker.applyPose(computeIdlePose(timeSec, 0));
+      defender.applyPose(computeIdlePose(timeSec, 1.8));
+      attacker.applyActiveRagdollOffsets();
+      defender.applyActiveRagdollOffsets();
+      solveGroundContact(attacker, false, dt);
+      solveGroundContact(defender, false, dt);
+      resolveBodySeparation(attacker, defender);
+      resolveGloveDepenetration(attacker, defender, 'straight', 'straight', colOpts);
+      vfx.clearTrail();
+      const nextStep = combo.steps[state.stepIndex];
+      if (state.aimSpotsEnabled && nextStep && nextStep.impact !== 'evade') {
+        defender.setActiveAimSpot(nextStep.target, timeSec, 0);
+      } else {
+        defender.setActiveAimSpot(null);
       }
     } else {
       const step = combo.steps[state.stepIndex];
@@ -951,7 +1152,7 @@ function animate(now) {
       state.stepProgress += dt / stepDuration;
       const u = Math.min(1, state.stepProgress);
 
-      // 1. Evaluate base keyframe poses (with instant contact retraction!)
+      // 1. Evaluate base keyframe poses (with crisp contact retraction!)
       const { attackerPose, defenderPose, meta, ikWeight } = evaluateStepPoses(step, u, timeSec, {
         intensity: state.intensity,
         weightRatio,
@@ -965,20 +1166,16 @@ function animate(now) {
       attacker.applyActiveRagdollOffsets();
       defender.applyActiveRagdollOffsets();
 
-      // 3. Ground Plane Collision Solver (feet NEVER sink below Y = 0, even during Verlet staggers!)
-      const isAirborneLeap = meta.allowAirborne && u > 0.30 && u < 0.68;
-      solveGroundContact(attacker, isAirborneLeap);
-      solveGroundContact(defender, false);
-
-      // 4. Body-to-Body Torso Collision Separation
+      // 3. Body-to-Body Torso Collision Separation
       resolveBodySeparation(attacker, defender);
 
-      // 5. Swept-Sphere Physical IK Aiming + Non-Penetrating Glove/Arm Collision Stop!
-      applyPhysicalStrikeAndDepenetration(step, meta, ikWeight);
+      // 4. 2-Point Ball+Heel Grounding & Anti-Moonwalk Leg IK Solver!
+      const isAirborneLeap = meta.allowAirborne && u > 0.30 && u < 0.68;
+      solveGroundContact(attacker, isAirborneLeap, dt);
+      solveGroundContact(defender, false, dt);
 
-      // Re-verify ground contact after IK/separation so planted foot stays flush on the mat
-      solveGroundContact(attacker, isAirborneLeap);
-      solveGroundContact(defender, false);
+      // 5. Swept-Sphere Physical IK Aiming + Non-Penetrating Glove/Arm Collision Stop (or Ghost Pass-Through!)
+      applyPhysicalStrikeAndDepenetration(step, meta, ikWeight);
 
       // Track live 3D weapon velocity direction so Verlet Active Ragdoll impulses match exact strike angle!
       _currWeaponPos.copy(attacker.getWorldMarker(step.limb));
@@ -1016,7 +1213,7 @@ function animate(now) {
 
       // 9. Real-Time 3D Collision Detection + Directional Verlet Active Ragdoll Impulse!
       if (state.impactFiredForStep !== state.stepIndex && u >= 0.20 && u <= 0.65) {
-        const col = detectStrikeCollision(attacker, defender, step);
+        const col = detectStrikeCollision(attacker, defender, step, colOpts);
         const triggerByContact = col.hit;
         const triggerFallback = u >= 0.50 && (step.impact === 'evade' || col.minDistance < 0.42);
 
@@ -1026,7 +1223,7 @@ function animate(now) {
           state.collisionZone = col.hit ? col.zone : null;
           state.impactFlash = step.impact === 'evade' ? 0 : 1.0;
 
-          const hitGuardPhysically = col.hit && col.zone === 'guard';
+          const hitGuardPhysically = !state.defenderGhostArms && col.hit && col.zone === 'guard';
           const effectivePower = (0.45 + state.intensity * 0.90) * Math.pow(weightRatio, 0.72);
 
           // Inject directional Verlet Active Ragdoll impulse into the defender!
@@ -1037,7 +1234,10 @@ function animate(now) {
             defender.applyVerletImpact(verletZone, _strikeVelDir, effectivePower);
           }
 
-          const soundKind = hitGuardPhysically ? 'block' : step.impact;
+          let soundKind = hitGuardPhysically ? 'block' : step.impact;
+          if (state.defenderGhostArms && soundKind === 'block') {
+            soundKind = (step.target === 'liver' || step.target === 'body') ? 'punch_body' : 'punch_head';
+          }
           sound.playImpact(soundKind, state.intensity, attacker.metrics.massKg);
 
           const contactPos = col.contactPoint || defender.getWorldMarker(step.target);
@@ -1046,8 +1246,9 @@ function animate(now) {
         }
       }
 
-      // 10. Advance step or loop
-      if (state.stepProgress >= 1) {
+      // 10. Advance step once strike + crisp retraction completes (no bloated dead wait in slow-mo!)
+      const doneAfterRetract = state.collisionU !== null && step.impact !== 'evade' && u >= Math.min(1.0, state.collisionU + 0.34);
+      if (state.stepProgress >= 1 || doneAfterRetract) {
         vfx.clearTrail();
         _hasPrevWeaponPos = false;
         if (state.singleStepMode) {
@@ -1058,8 +1259,9 @@ function animate(now) {
           state.stepProgress = 0;
           state.collisionU = null;
           state.collisionZone = null;
+          state.interStrikeTimer = state.strikeDelaySec;
         } else if (state.loopEnabled) {
-          state.loopPauseTimer = 0.95;
+          state.loopPauseTimer = Math.max(0.45, state.strikeDelaySec + 0.45);
           updateStepHighlight(-1);
           document.getElementById('hud-reaction-line').textContent = t().loopCountdown;
           sound.playBellTick(false);
@@ -1086,12 +1288,10 @@ function animate(now) {
       defender.applyPose(defenderPose);
       attacker.applyActiveRagdollOffsets();
       defender.applyActiveRagdollOffsets();
-      solveGroundContact(attacker, meta.allowAirborne && u > 0.30 && u < 0.68);
-      solveGroundContact(defender, false);
       resolveBodySeparation(attacker, defender);
+      solveGroundContact(attacker, meta.allowAirborne && u > 0.30 && u < 0.68, 0);
+      solveGroundContact(defender, false, 0);
       applyPhysicalStrikeAndDepenetration(step, meta, ikWeight);
-      solveGroundContact(attacker, meta.allowAirborne && u > 0.30 && u < 0.68);
-      solveGroundContact(defender, false);
       if (state.aimSpotsEnabled && step.impact !== 'evade') {
         defender.setActiveAimSpot(step.target, timeSec, 0);
       } else {
@@ -1102,10 +1302,10 @@ function animate(now) {
       defender.applyPose(computeIdlePose(timeSec, 1.8));
       attacker.applyActiveRagdollOffsets();
       defender.applyActiveRagdollOffsets();
-      solveGroundContact(attacker, false);
-      solveGroundContact(defender, false);
       resolveBodySeparation(attacker, defender);
-      resolveGloveDepenetration(attacker, defender);
+      solveGroundContact(attacker, false, dt);
+      solveGroundContact(defender, false, dt);
+      resolveGloveDepenetration(attacker, defender, 'straight', 'straight', colOpts);
 
       if (state.aimSpotsEnabled && state.activeTab === 'dojo') {
         const previewIdx = state.hoveredStepIndex >= 0 ? state.hoveredStepIndex : 0;
@@ -1148,5 +1348,5 @@ function animate(now) {
 // Initial bootstrap
 applyLanguage();
 syncQuickStanceUI();
-resizeRenderer();
+applyViewMode();
 requestAnimationFrame(animate);

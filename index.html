@@ -63,6 +63,38 @@
        MAIN APPLICATION SHELL (3D DOJO + FIGHTERS CUSTOMIZATION TAB)
        ==================================================================== -->
   <div id="app-shell">
+    <!-- Dedicated Mobile Top Bar (auto-active on phones unless ?mode=pc) -->
+    <header id="mobile-topbar" class="mobile-topbar" aria-label="Mobile Controls">
+      <select id="mobile-combo-select" class="mobile-combo-select" aria-label="Kies combinatie"></select>
+      <button id="btn-mobile-play" class="mobile-play-btn" type="button" aria-label="Afspelen">▶ <span id="lbl-mobile-play">Afspelen</span></button>
+      <button id="btn-mobile-options" class="mobile-opt-btn" type="button" title="Opties / Options" aria-label="Opties">⚙️</button>
+      <a id="link-pc-version" class="mobile-pc-link" href="?mode=pc" title="Open PC-versie">💻 <span id="lbl-pc-link">PC-versie</span></a>
+    </header>
+
+    <!-- Collapsible Mobile Quick Settings Strip -->
+    <div id="mobile-quick-drawer" class="mobile-quick-drawer hidden">
+      <div class="mobile-drawer-row">
+        <span id="lbl-m-speed">Snelheid</span>
+        <input id="m-slider-speed" type="range" min="0.05" max="1.5" step="0.05" value="0.25" />
+        <span id="val-m-speed" class="slider-val">0.25×</span>
+      </div>
+      <div class="mobile-drawer-row">
+        <span id="lbl-m-delay">Tussenpauze</span>
+        <input id="m-slider-delay" type="range" min="0" max="2.0" step="0.05" value="0.25" />
+        <span id="val-m-delay" class="slider-val">0.25s</span>
+      </div>
+      <div class="mobile-drawer-toggles">
+        <label class="checkbox-toggle compact" for="m-chk-ghost-arms">
+          <input id="m-chk-ghost-arms" type="checkbox" />
+          <span id="lbl-m-ghost-arms">Armen 80% transparant</span>
+        </label>
+        <label class="checkbox-toggle compact" for="m-chk-aim-spots">
+          <input id="m-chk-aim-spots" type="checkbox" checked />
+          <span id="lbl-m-aim-spots">Mikpunten</span>
+        </label>
+      </div>
+    </div>
+
     <header class="topbar">
       <button id="btn-brand-home" class="brand-btn" type="button" title="Title Screen">
         <span class="brand-mark">CF</span>
@@ -78,10 +110,12 @@
       </nav>
 
       <div class="topbar-actions">
+        <button id="btn-ghost-arms" class="chip-btn" type="button">👻 <span id="lbl-ghost-arms">Armen transparant</span></button>
         <button id="btn-aim-spots" class="chip-btn active-yellow" type="button">🎯 <span id="lbl-aim-spots">Mikpunten AAN</span></button>
         <button id="btn-mirror" class="chip-btn" type="button">🪞 <span id="lbl-mirror">Spiegel</span></button>
         <button id="btn-trails" class="chip-btn active" type="button">✨ <span id="lbl-trails">Trails Aan</span></button>
         <button id="btn-sfx" class="chip-btn active" type="button">🔊 <span id="lbl-sfx">Geluid Aan</span></button>
+        <a id="link-mobile-version" class="chip-btn mobile-switch-link" href="?mode=mobile">📱 <span id="lbl-mobile-link">Mobiel</span></a>
         <button id="btn-lang-toggle" class="chip-btn" type="button">🇳🇱 NL</button>
       </div>
     </header>
@@ -158,7 +192,7 @@
           <div id="steps-timeline" class="steps-timeline"></div>
         </div>
 
-        <!-- Sliders: Intensity, Ultra Slow-Mo Speed, Aim Targets & Stance -->
+        <!-- Sliders: Intensity, Ultra Slow-Mo Speed, Inter-Strike Delay, Aim Targets & Ghost Arms -->
         <div class="panel-section">
           <div class="slider-block">
             <div class="slider-header">
@@ -171,14 +205,28 @@
           <div class="slider-block">
             <div class="slider-header">
               <span id="lbl-speed">Afspeelsnelheid</span>
-              <span id="val-speed" class="slider-val">1.00×</span>
+              <span id="val-speed" class="slider-val">25% (0.25×)</span>
             </div>
-            <input id="slider-speed" type="range" min="0.05" max="1.5" step="0.05" value="1.0" />
+            <input id="slider-speed" type="range" min="0.05" max="1.5" step="0.05" value="0.25" />
             <div class="speed-presets" id="speed-presets">
-              <button class="speed-preset-btn" data-speed="0.10" type="button">0.10×</button>
-              <button class="speed-preset-btn" data-speed="0.25" type="button">0.25×</button>
-              <button class="speed-preset-btn" data-speed="0.50" type="button">0.50×</button>
-              <button class="speed-preset-btn active" data-speed="1.00" type="button">1.00×</button>
+              <button class="speed-preset-btn" data-speed="0.10" type="button">10%</button>
+              <button class="speed-preset-btn active" data-speed="0.25" type="button">25%</button>
+              <button class="speed-preset-btn" data-speed="0.50" type="button">50%</button>
+              <button class="speed-preset-btn" data-speed="1.00" type="button">100%</button>
+            </div>
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-header">
+              <span id="lbl-strike-delay">Tijd tussen technieken</span>
+              <span id="val-strike-delay" class="slider-val">0.25 s</span>
+            </div>
+            <input id="slider-strike-delay" type="range" min="0" max="2.0" step="0.05" value="0.25" />
+            <div class="speed-presets" id="delay-presets">
+              <button class="delay-preset-btn" data-delay="0.00" type="button">0.0s</button>
+              <button class="delay-preset-btn active" data-delay="0.25" type="button">0.25s</button>
+              <button class="delay-preset-btn" data-delay="0.50" type="button">0.50s</button>
+              <button class="delay-preset-btn" data-delay="1.00" type="button">1.00s</button>
             </div>
           </div>
 
@@ -187,6 +235,14 @@
               <input id="chk-aim-spots" type="checkbox" checked />
               <span class="aim-dot" aria-hidden="true"></span>
               <span id="lbl-chk-aim-spots">Laat mikpunten zien</span>
+            </label>
+          </div>
+
+          <div class="aim-toggle-row">
+            <label class="checkbox-toggle" for="chk-ghost-arms">
+              <input id="chk-ghost-arms" type="checkbox" />
+              <span class="ghost-dot" aria-hidden="true"></span>
+              <span id="lbl-chk-ghost-arms">Armen verdediger 80% transparant (doorheen slaan)</span>
             </label>
           </div>
 

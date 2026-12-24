@@ -23,7 +23,8 @@ export const AVATAR_CATALOG = [
     hasHairOpacity: false,
     glbBase: 'kickboxer_m',
     normalBase: 'kickboxer_m',
-    isMuayThai: true
+    isMuayThai: true,
+    counterpart: 'muaythai_w'
   },
   {
     id: 'kickboxer_m',
@@ -31,7 +32,8 @@ export const AVATAR_CATALOG = [
     en: 'Realistic: Kickboxer (Male)',
     defaultGender: 'male',
     nativeHeightCm: 180,
-    hasHairOpacity: false
+    hasHairOpacity: false,
+    counterpart: 'kickboxer_w'
   },
   {
     id: 'boxer_m',
@@ -39,15 +41,58 @@ export const AVATAR_CATALOG = [
     en: 'Realistic: Boxer (Male)',
     defaultGender: 'male',
     nativeHeightCm: 180,
-    hasHairOpacity: false
+    hasHairOpacity: false,
+    counterpart: 'boxer_w'
+  },
+  {
+    id: 'muaythai_w',
+    nl: 'Realistisch: Muay Thai Vechter (Vrouw)',
+    en: 'Realistic: Muay Thai Fighter (Female)',
+    defaultGender: 'female',
+    nativeHeightCm: 170,
+    hasHairOpacity: true,
+    glbBase: 'fighter_w',
+    normalBase: 'fighter_w',
+    headBase: 'fighter_w',
+    hairBase: 'fighter_w',
+    isMuayThai: true,
+    isFemaleFit: true,
+    counterpart: 'muaythai_m'
+  },
+  {
+    id: 'kickboxer_w',
+    nl: 'Realistisch: Kickbokser (Vrouw)',
+    en: 'Realistic: Kickboxer (Female)',
+    defaultGender: 'female',
+    nativeHeightCm: 170,
+    hasHairOpacity: true,
+    glbBase: 'fighter_w',
+    normalBase: 'fighter_w',
+    headBase: 'fighter_w',
+    hairBase: 'fighter_w',
+    counterpart: 'kickboxer_m'
+  },
+  {
+    id: 'boxer_w',
+    nl: 'Realistisch: Bokser (Vrouw)',
+    en: 'Realistic: Boxer (Female)',
+    defaultGender: 'female',
+    nativeHeightCm: 170,
+    hasHairOpacity: true,
+    glbBase: 'fighter_w',
+    normalBase: 'fighter_w',
+    headBase: 'fighter_w',
+    hairBase: 'fighter_w',
+    counterpart: 'boxer_m'
   },
   {
     id: 'fighter_w',
-    nl: 'Realistisch: Vechter (Vrouw)',
-    en: 'Realistic: Fighter (Female)',
+    nl: 'Realistisch: Gym Vechter (Vrouw)',
+    en: 'Realistic: Gym Fighter (Female)',
     defaultGender: 'female',
     nativeHeightCm: 170,
-    hasHairOpacity: true
+    hasHairOpacity: true,
+    counterpart: 'kickboxer_m'
   },
   {
     id: 'procedural',
@@ -62,6 +107,7 @@ export const AVATAR_CATALOG = [
 const gltfLoader = new GLTFLoader();
 const texLoader = new THREE.TextureLoader();
 const _assetCache = new Map();
+let _glovesAssetPromise = null;
 
 function loadWebpTex(url, isColor = true) {
   return texLoader.loadAsync(url).then((tex) => {
@@ -73,6 +119,30 @@ function loadWebpTex(url, isColor = true) {
   });
 }
 
+/**
+ * Loads and caches the shared CC-BY-4.0 3D Boxing Gloves GLB (GloveL & GloveR) + neutral tintable base texture.
+ */
+export function loadGlovesAsset() {
+  if (_glovesAssetPromise) return _glovesAssetPromise;
+  _glovesAssetPromise = Promise.all([
+    gltfLoader.loadAsync('./art/gloves/boxing_gloves.glb'),
+    loadWebpTex('./art/gloves/boxing_glove_base.webp', true)
+  ]).then(([gltf, baseMap]) => {
+    const gloveL = gltf.scene.getObjectByName('GloveL');
+    const gloveR = gltf.scene.getObjectByName('GloveR');
+    return {
+      geoL: gloveL?.geometry || null,
+      geoR: gloveR?.geometry || null,
+      baseMap
+    };
+  }).catch((err) => {
+    console.warn('Could not load 3D boxing gloves GLB, falling back to procedural gloves:', err);
+    _glovesAssetPromise = null;
+    return null;
+  });
+  return _glovesAssetPromise;
+}
+
 async function loadAvatarAsset(avatarId) {
   if (_assetCache.has(avatarId)) return _assetCache.get(avatarId);
 
@@ -82,21 +152,24 @@ async function loadAvatarAsset(avatarId) {
   const colorBase = `./art/fighters/${avatarId}`;
   const glbBase = `./art/fighters/${meta.glbBase || avatarId}`;
   const normBase = `./art/fighters/${meta.normalBase || avatarId}`;
+  const headBase = `./art/fighters/${meta.headBase || avatarId}`;
+  const hairBase = `./art/fighters/${meta.hairBase || avatarId}`;
 
   const p = (async () => {
     const tasks = [
       gltfLoader.loadAsync(`${glbBase}.glb`),
       loadWebpTex(`${colorBase}_body.webp`, true),
       loadWebpTex(`${normBase}_body_n.webp`, false),
-      loadWebpTex(`${colorBase}_head.webp`, true),
-      loadWebpTex(`${normBase}_head_n.webp`, false)
+      loadWebpTex(`${headBase}_head.webp`, true),
+      loadWebpTex(`${normBase}_head_n.webp`, false),
+      loadGlovesAsset()
     ];
     if (meta.hasHairOpacity) {
-      tasks.push(loadWebpTex(`${colorBase}_hair.webp`, true));
+      tasks.push(loadWebpTex(`${hairBase}_hair.webp`, true));
     }
 
-    const [gltf, bodyMap, bodyNorm, headMap, headNorm, hairMap] = await Promise.all(tasks);
-    return { meta, gltf, bodyMap, bodyNorm, headMap, headNorm, hairMap };
+    const [gltf, bodyMap, bodyNorm, headMap, headNorm, glovesAsset, hairMap] = await Promise.all(tasks);
+    return { meta, gltf, bodyMap, bodyNorm, headMap, headNorm, glovesAsset, hairMap };
   })();
 
   _assetCache.set(avatarId, p);
@@ -322,7 +395,7 @@ function buildMuayThaiLegGeometry(sideKey) {
  * and exposes `syncFromRig(rig)` to drive all real human bones every frame.
  */
 export class SkinnedAvatarInstance {
-  constructor(asset, gloveColorHex, shortsColorHex = '#8c1d1d') {
+  constructor(asset, gloveColorHex, shortsColorHex = '#8c1d1d', armsOpacity = 1.0) {
     this.meta = asset.meta;
     this.wrapper = new THREE.Group();
     this.modelRoot = SkeletonUtils.clone(asset.gltf.scene);
@@ -337,17 +410,116 @@ export class SkinnedAvatarInstance {
     this.gloves = { L: null, R: null };
     this.gloveMat = null;
     this.glovePalmMat = null;
+    this.gloveExtraMats = [];
+    this.gloveMeshes = [];
+    this.bodyMat = null;
+    this.bodyArmMat = null;
+    this.armBandMats = [];
+    this.armBandMeshes = [];
     this.mtShortsLegMat = null;
     this.mtWaistMat = null;
     this.mtAnkletMat = null;
+    this.armsOpacity = 1.0;
 
     this.setupMaterials(asset);
     this.indexBonesAndCaptureBindPose();
     this.curlFingersForGloves();
-    this.mountBoxingGloves(gloveColorHex);
+    this.mountBoxingGloves(gloveColorHex, asset.glovesAsset);
     if (this.meta.isMuayThai) {
       this.mountMuayThaiGear(shortsColorHex);
     }
+    this.setArmsOpacity(armsOpacity);
+  }
+
+  /**
+   * Splits a body SkinnedMesh primitive's index buffer into two material groups:
+   * group 0 = opaque torso/head/legs (bodyMat), group 1 = full arms (bodyArmMat).
+   * That way enabling 80% transparent arms causes ZERO depth-sorting artifacts on the torso/legs!
+   */
+  splitBodyArmTriangles(skinnedMesh, bodyMat, bodyArmMat) {
+    if (!skinnedMesh.isSkinnedMesh || !skinnedMesh.skeleton || !skinnedMesh.geometry) return false;
+    const geom = skinnedMesh.geometry;
+    const skinIdx = geom.attributes.skinIndex;
+    const skinW = geom.attributes.skinWeight;
+    const indexAttr = geom.index;
+    if (!skinIdx || !skinW || !indexAttr) return false;
+
+    const armBoneSet = new Set();
+    skinnedMesh.skeleton.bones.forEach((bone, bi) => {
+      if (/(UpperArm|Forearm|Hand|Finger)/i.test(bone.name)) {
+        armBoneSet.add(bi);
+      }
+    });
+    if (armBoneSet.size === 0) return false;
+
+    const isArmVertex = new Uint8Array(skinIdx.count);
+    for (let v = 0; v < skinIdx.count; v++) {
+      let armW = 0;
+      const i0 = skinIdx.getX(v), i1 = skinIdx.getY(v), i2 = skinIdx.getZ(v), i3 = skinIdx.getW(v);
+      const w0 = skinW.getX(v), w1 = skinW.getY(v), w2 = skinW.getZ(v), w3 = skinW.getW(v);
+      if (armBoneSet.has(i0)) armW += w0;
+      if (armBoneSet.has(i1)) armW += w1;
+      if (armBoneSet.has(i2)) armW += w2;
+      if (armBoneSet.has(i3)) armW += w3;
+      if (armW >= 0.48) isArmVertex[v] = 1;
+    }
+
+    const clonedGeo = geom.clone();
+    const srcIdx = indexAttr.array;
+    const IndexCtor = srcIdx instanceof Uint32Array ? Uint32Array : Uint16Array;
+
+    const origGroups = clonedGeo.groups && clonedGeo.groups.length > 0
+      ? clonedGeo.groups.map((g) => ({ ...g }))
+      : [{ start: 0, count: srcIdx.length, materialIndex: 0 }];
+
+    const mats = Array.isArray(skinnedMesh.material) ? [...skinnedMesh.material] : [skinnedMesh.material];
+    const armMatIdx = mats.length;
+    mats.push(bodyArmMat);
+
+    const newIndices = [];
+    const newGroups = [];
+
+    for (const grp of origGroups) {
+      const m = mats[grp.materialIndex];
+      if (m !== bodyMat) {
+        const start = newIndices.length;
+        for (let k = grp.start; k < grp.start + grp.count; k++) {
+          newIndices.push(srcIdx[k]);
+        }
+        newGroups.push({ start, count: grp.count, materialIndex: grp.materialIndex });
+      } else {
+        const opaqueTris = [];
+        const armTris = [];
+        for (let k = grp.start; k < grp.start + grp.count; k += 3) {
+          const a = srcIdx[k], b = srcIdx[k + 1], c = srcIdx[k + 2];
+          if (isArmVertex[a] + isArmVertex[b] + isArmVertex[c] >= 2) {
+            armTris.push(a, b, c);
+          } else {
+            opaqueTris.push(a, b, c);
+          }
+        }
+        if (opaqueTris.length > 0) {
+          const start = newIndices.length;
+          for (let j = 0; j < opaqueTris.length; j++) newIndices.push(opaqueTris[j]);
+          newGroups.push({ start, count: opaqueTris.length, materialIndex: grp.materialIndex });
+        }
+        if (armTris.length > 0) {
+          const start = newIndices.length;
+          for (let j = 0; j < armTris.length; j++) newIndices.push(armTris[j]);
+          newGroups.push({ start, count: armTris.length, materialIndex: armMatIdx });
+        }
+      }
+    }
+
+    clonedGeo.setIndex(new THREE.BufferAttribute(new IndexCtor(newIndices), 1));
+    clonedGeo.clearGroups();
+    for (const ng of newGroups) {
+      clonedGeo.addGroup(ng.start, ng.count, ng.materialIndex);
+    }
+
+    skinnedMesh.geometry = clonedGeo;
+    skinnedMesh.material = mats;
+    return true;
   }
 
   setupMaterials(asset) {
@@ -359,6 +531,9 @@ export class SkinnedAvatarInstance {
       metalness: 0.04,
       envMapIntensity: 0.55
     });
+    const bodyArmMat = bodyMat.clone();
+    this.bodyMat = bodyMat;
+    this.bodyArmMat = bodyArmMat;
 
     const headMat = new THREE.MeshStandardMaterial({
       map: asset.headMap,
@@ -397,6 +572,16 @@ export class SkinnedAvatarInstance {
         obj.material = obj.material.map(assignOne);
       } else {
         obj.material = assignOne(obj.material);
+      }
+
+      // Split arm triangles so defender arms can turn 80% transparent independently of torso/legs
+      if (obj.isSkinnedMesh) {
+        const usesBody = Array.isArray(obj.material)
+          ? obj.material.includes(bodyMat)
+          : obj.material === bodyMat;
+        if (usesBody) {
+          this.splitBodyArmTriangles(obj, bodyMat, bodyArmMat);
+        }
       }
     });
   }
@@ -456,13 +641,66 @@ export class SkinnedAvatarInstance {
   }
 
   /**
-   * Mounts our sculpted PBR leather boxing gloves directly onto Bip01 L Hand & Bip01 R Hand.
-   * Note: because modelRoot has scale 0.01 (cm -> m), meshes parented to Bip01 Hand use cm units (×100)!
+   * Mounts our CC-BY-4.0 sculpted 3D leather boxing gloves (art/gloves/boxing_gloves.glb)
+   * directly onto Bip01 L Hand & Bip01 R Hand, with full dynamic color tinting & opacity support.
    */
-  mountBoxingGloves(gloveColorHex) {
+  mountBoxingGloves(gloveColorHex, glovesAsset = null) {
     const leather = getLeatherTextures();
     const wrapTex = getWrapTexture();
+    this.gloveExtraMats = [];
+    this.gloveMeshes = [];
 
+    if (glovesAsset && glovesAsset.geoL && glovesAsset.geoR) {
+      this.gloveMat = new THREE.MeshStandardMaterial({
+        map: glovesAsset.baseMap,
+        color: new THREE.Color(gloveColorHex),
+        roughness: 0.34,
+        roughnessMap: leather.roughnessMap,
+        bumpMap: leather.bumpMap,
+        bumpScale: 0.0035,
+        metalness: 0.10,
+        envMapIntensity: 1.15,
+        side: THREE.DoubleSide
+      });
+      this.glovePalmMat = null;
+
+      const wrapMat = new THREE.MeshStandardMaterial({
+        map: wrapTex,
+        color: 0xf2f4f8,
+        roughness: 0.78
+      });
+      this.gloveExtraMats.push(wrapMat);
+
+      for (const sideKey of ['L', 'R']) {
+        const handBone = this.bones[`Bip01 ${sideKey} Hand`];
+        if (!handBone) continue;
+
+        const gloveRoot = new THREE.Group();
+        // Convert meter-scale 3D glove to cm-scale inside Bip01 bone space (female gloves slightly trimmer!)
+        const fitScale = this.meta.isFemaleFit ? 92 : 100;
+        gloveRoot.scale.setScalar(fitScale);
+
+        const geo = sideKey === 'L' ? glovesAsset.geoL : glovesAsset.geoR;
+        const mesh = new THREE.Mesh(geo, this.gloveMat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        gloveRoot.add(mesh);
+        this.gloveMeshes.push(mesh);
+
+        // Subtle cotton hand-wrap peaking right out of the leather cuff at the wrist
+        const cuffWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.042, 0.032, 16), wrapMat);
+        cuffWrap.rotation.z = Math.PI / 2;
+        cuffWrap.position.set(-0.045, 0.004, 0);
+        gloveRoot.add(cuffWrap);
+        this.gloveMeshes.push(cuffWrap);
+
+        handBone.add(gloveRoot);
+        this.gloves[sideKey] = gloveRoot;
+      }
+      return;
+    }
+
+    // Fallback procedural sculpted boxing gloves if GLB unavailable
     this.gloveMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(gloveColorHex),
       roughness: 0.34,
@@ -498,27 +736,22 @@ export class SkinnedAvatarInstance {
       roughness: 0.34,
       metalness: 0.45
     });
+    this.gloveExtraMats.push(trimMat, wrapMat, goldMat);
 
     const buildGloveForSide = (sideKey) => {
       const handBone = this.bones[`Bip01 ${sideKey} Hand`];
       const foreBone = this.bones[`Bip01 ${sideKey} Forearm`];
       if (!handBone || !foreBone) return null;
 
-      // Verified in Bip01 local space: +X runs from wrist -> knuckles, -X toward forearm!
-      // Left thumb sits at -Z, Right thumb sits at +Z.
       const gloveRoot = new THREE.Group();
-      // Convert meter-scale sculpted glove to cm-scale inside Bip01 bone space
-      gloveRoot.scale.setScalar(100);
-      // Orient our glove (built pointing along -Y) so -Y aligns with Bip01 +X (wrist -> knuckles)
+      gloveRoot.scale.setScalar(this.meta.isFemaleFit ? 92 : 100);
       gloveRoot.rotation.z = Math.PI / 2;
 
-      // Padded wrist cuff (extends back over wrist joint)
       const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.105, 18), this.gloveMat);
       cuff.position.y = 0.022;
       cuff.castShadow = true;
       gloveRoot.add(cuff);
 
-      // Velcro strap + gold wrist badge + cotton wrap edge
       const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.053, 0.048, 18), trimMat);
       strap.position.y = 0.024;
       gloveRoot.add(strap);
@@ -531,20 +764,17 @@ export class SkinnedAvatarInstance {
       badge.position.set(0, 0.024, 0.052);
       gloveRoot.add(badge);
 
-      // Main padded knuckle dome covering fingers completely
       const mainDome = new THREE.Mesh(new THREE.SphereGeometry(0.092, 20, 16), this.gloveMat);
       mainDome.scale.set(0.95, 1.20, 0.96);
       mainDome.position.set(0, -0.088, 0);
       mainDome.castShadow = true;
       gloveRoot.add(mainDome);
 
-      // Darker inner palm pad
       const palm = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), this.glovePalmMat);
       palm.scale.set(0.70, 0.96, 0.84);
       palm.position.set(0.036, -0.072, 0);
       gloveRoot.add(palm);
 
-      // Sculpted thumb lock (L thumb at -Z, R thumb at +Z)
       const sign = sideKey === 'L' ? -1 : 1;
       const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.058, 8, 12), this.gloveMat);
       thumb.position.set(0.024, -0.074, sign * 0.058);
@@ -552,6 +782,7 @@ export class SkinnedAvatarInstance {
       thumb.castShadow = true;
       gloveRoot.add(thumb);
 
+      gloveRoot.traverse((o) => { if (o.isMesh) this.gloveMeshes.push(o); });
       handBone.add(gloveRoot);
       return gloveRoot;
     };
@@ -566,8 +797,36 @@ export class SkinnedAvatarInstance {
   }
 
   /**
+   * Sets opacity of the fighter's FULL arms (upper arm, forearm, hand, boxing gloves, and Muay Thai armbands).
+   * Setting alpha = 0.20 makes defender arms 80% transparent while keeping torso/head/legs 100% opaque!
+   */
+  setArmsOpacity(alpha) {
+    const a = THREE.MathUtils.clamp(alpha, 0.05, 1.0);
+    this.armsOpacity = a;
+    const isTrans = a < 0.99;
+
+    const applyMat = (m) => {
+      if (!m) return;
+      m.transparent = isTrans;
+      m.opacity = a;
+      m.depthWrite = !isTrans;
+      m.needsUpdate = true;
+    };
+
+    applyMat(this.bodyArmMat);
+    applyMat(this.gloveMat);
+    applyMat(this.glovePalmMat);
+    for (const m of this.gloveExtraMats) applyMat(m);
+    for (const m of this.armBandMats) applyMat(m);
+
+    for (const mesh of this.gloveMeshes) mesh.castShadow = !isTrans;
+    for (const mesh of this.armBandMeshes) mesh.castShadow = !isTrans;
+  }
+
+  /**
    * Mounts authentic 3D Wide-Cut Satin Muay Thai Shorts (ribbed elastic waistband + Thai script patch,
    * flared V-slit satin legs with gold piping), cotton Muay Thai ankle guards, and Pra Jiad bicep bands!
+   * Supports both male and female (`isFemaleFit`) proportions.
    */
   mountMuayThaiGear(shortsColorHex) {
     const pel = this.bones['Bip01 Pelvis'];
@@ -581,6 +840,10 @@ export class SkinnedAvatarInstance {
 
     const mtPack = getMuayThaiTextures(shortsColorHex);
     const wrapTex = getWrapTexture();
+    const isFem = !!this.meta.isFemaleFit;
+    const wFit = isFem ? 0.90 : 1.0;
+    const legFit = isFem ? 0.92 : 1.0;
+    const armFit = isFem ? 0.80 : 1.0;
 
     this.mtShortsLegMat = new THREE.MeshStandardMaterial({
       map: mtPack.legTex,
@@ -610,6 +873,7 @@ export class SkinnedAvatarInstance {
       metalness: 0.58,
       envMapIntensity: 1.2
     });
+    const armGoldMat = goldTrimMat.clone();
     this.mtAnkletMat = new THREE.MeshStandardMaterial({
       map: wrapTex,
       color: mtPack.baseColor.clone().lerp(new THREE.Color(0x181c24), 0.25),
@@ -619,8 +883,6 @@ export class SkinnedAvatarInstance {
     });
 
     // --- 1. Wide Ribbed Elastic Waistband + Satin Pelvis Shell on Bip01_Pelvis ---
-    // Measured Bip01_Pelvis axes: +X = UP, +Y = FRONT, +Z = LEFT
-    // Build right-handed basis where local +X = LEFT, +Y = UP, +Z = FRONT!
     const pelBasis = new THREE.Matrix4().makeBasis(
       new THREE.Vector3(0, 0, 1),
       new THREE.Vector3(1, 0, 0),
@@ -630,19 +892,16 @@ export class SkinnedAvatarInstance {
     pelRoot.scale.setScalar(100);
     pelRoot.quaternion.setFromRotationMatrix(pelBasis);
 
-    // Wide ribbed Muay Thai waistband (9.4cm tall, sits from y=+0.028 to +0.122)
-    // CylinderGeometry puts u=0.5 at -Z, so rotate Y by PI to place the Thai script patch on exact front (+Z)!
-    const wbGeo = new THREE.CylinderGeometry(0.175, 0.184, 0.094, 36, 1, true);
+    const wbGeo = new THREE.CylinderGeometry(0.175 * wFit, 0.184 * wFit, 0.090, 36, 1, true);
     const wbMesh = new THREE.Mesh(wbGeo, this.mtWaistMat);
     wbMesh.rotation.y = Math.PI;
     wbMesh.scale.set(1.0, 1.0, 0.72);
-    wbMesh.position.set(0, 0.075, 0.015);
+    wbMesh.position.set(0, 0.072, 0.015);
     wbMesh.castShadow = true;
     wbMesh.receiveShadow = true;
     pelRoot.add(wbMesh);
 
-    // Satin upper hip/pelvis skirt seamlessly bridging waistband -> flared legs
-    const skirtGeo = new THREE.CylinderGeometry(0.182, 0.202, 0.118, 32, 1, false);
+    const skirtGeo = new THREE.CylinderGeometry(0.182 * wFit, 0.202 * wFit, 0.118, 32, 1, false);
     const skirtMesh = new THREE.Mesh(skirtGeo, hipSatinMat);
     skirtMesh.scale.set(1.0, 1.0, 0.70);
     skirtMesh.position.set(0, -0.022, 0.015);
@@ -650,15 +909,13 @@ export class SkinnedAvatarInstance {
     skirtMesh.receiveShadow = true;
     pelRoot.add(skirtMesh);
 
-    // Small golden waist-cord drawstring knot at front center
     const knot = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0045, 8, 16), goldTrimMat);
-    knot.position.set(0, 0.030, 0.145);
+    knot.position.set(0, 0.030, 0.145 * wFit);
     pelRoot.add(knot);
 
     pel.add(pelRoot);
 
     // --- 2. Flared Wide-Cut Muay Thai Short Legs with Outer V Side-Slit on L/R Thigh ---
-    // Measured Bip01_Thigh axes: +X = DOWN along femur, +Y = FRONT, -Z = LEFT
     const legBasis = new THREE.Matrix4().makeBasis(
       new THREE.Vector3(0, 0, -1),
       new THREE.Vector3(-1, 0, 0),
@@ -671,9 +928,8 @@ export class SkinnedAvatarInstance {
 
       const legGeo = buildMuayThaiLegGeometry(sideKey);
       const legMesh = new THREE.Mesh(legGeo, this.mtShortsLegMat);
-      // Slight elliptical match to real thigh cross-section & gentle outward stance offset
-      legMesh.scale.set(1.04, 1.0, 1.08);
-      legMesh.position.set(sideKey === 'L' ? 0.008 : -0.008, 0.010, 0.014);
+      legMesh.scale.set(1.04 * legFit, isFem ? 0.94 : 1.0, 1.08 * legFit);
+      legMesh.position.set(sideKey === 'L' ? 0.008 * legFit : -0.008 * legFit, 0.010, 0.012);
       legMesh.castShadow = true;
       legMesh.receiveShadow = true;
       legRoot.add(legMesh);
@@ -682,33 +938,32 @@ export class SkinnedAvatarInstance {
     }
 
     // --- 3. Traditional Cotton Muay Thai Ankle Guards (Anklets) on L/R Calf ---
+    const ankFit = isFem ? 0.88 : 1.0;
     for (const calfBone of [caL, caR]) {
       if (!calfBone) continue;
       const ankRoot = new THREE.Group();
       ankRoot.scale.setScalar(100);
       ankRoot.quaternion.setFromRotationMatrix(legBasis);
 
-      // Sleeve covering lower shin down onto upper ankle (y = -0.255 to -0.390)
       const sleeve = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.056, 0.048, 0.135, 22, 1, true),
+        new THREE.CylinderGeometry(0.056 * ankFit, 0.048 * ankFit, 0.135, 22, 1, true),
         this.mtAnkletMat
       );
       sleeve.scale.set(0.88, 1.0, 1.08);
-      sleeve.position.set(0, -0.322, -0.008);
+      sleeve.position.set(0, isFem ? -0.305 : -0.322, -0.008);
       sleeve.castShadow = true;
       ankRoot.add(sleeve);
 
-      // Gold top & bottom elastic cuff trim rings on ankle guard
-      const topTrim = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.0035, 8, 22), goldTrimMat);
+      const topTrim = new THREE.Mesh(new THREE.TorusGeometry(0.055 * ankFit, 0.0035, 8, 22), goldTrimMat);
       topTrim.rotation.x = Math.PI / 2;
       topTrim.scale.set(0.88, 1.08, 1.0);
-      topTrim.position.set(0, -0.257, -0.008);
+      topTrim.position.set(0, isFem ? -0.240 : -0.257, -0.008);
       ankRoot.add(topTrim);
 
-      const botTrim = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.0035, 8, 22), goldTrimMat);
+      const botTrim = new THREE.Mesh(new THREE.TorusGeometry(0.048 * ankFit, 0.0035, 8, 22), goldTrimMat);
       botTrim.rotation.x = Math.PI / 2;
       botTrim.scale.set(0.88, 1.08, 1.0);
-      botTrim.position.set(0, -0.388, -0.008);
+      botTrim.position.set(0, isFem ? -0.370 : -0.388, -0.008);
       ankRoot.add(botTrim);
 
       calfBone.add(ankRoot);
@@ -716,21 +971,22 @@ export class SkinnedAvatarInstance {
 
     // --- 4. Woven Pra Jiad Traditional Thai Bicep Armbands on L/R UpperArm ---
     const cordRedMat = new THREE.MeshStandardMaterial({ color: 0xb81d24, roughness: 0.65, metalness: 0.1 });
+    this.armBandMats.push(armGoldMat, cordRedMat);
     for (const armBone of [upL, upR]) {
       if (!armBone) continue;
       const bandRoot = new THREE.Group();
       bandRoot.scale.setScalar(100);
-      // In Bip01 UpperArm, +X runs from shoulder to elbow (bicep midpoint ~13cm along +X)
-      const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.008, 10, 24), goldTrimMat);
+      const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.062 * armFit, 0.0075, 10, 24), armGoldMat);
       ring1.rotation.y = Math.PI / 2;
-      ring1.position.set(0.125, 0, 0);
+      ring1.position.set(isFem ? 0.112 : 0.125, 0, 0);
       bandRoot.add(ring1);
 
-      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.063, 0.0065, 10, 24), cordRedMat);
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.063 * armFit, 0.006, 10, 24), cordRedMat);
       ring2.rotation.y = Math.PI / 2;
-      ring2.position.set(0.136, 0, 0);
+      ring2.position.set(isFem ? 0.122 : 0.136, 0, 0);
       bandRoot.add(ring2);
 
+      this.armBandMeshes.push(ring1, ring2);
       armBone.add(bandRoot);
     }
   }
@@ -752,9 +1008,6 @@ export class SkinnedAvatarInstance {
     }
   }
 
-  /**
-   * Helper: sets a bone's orientation in `this.wrapper` local space (exact Checkers `zetQ` pattern).
-   */
   setBoneRootQuat(bone, targetRootQ) {
     if (!bone || !bone.parent) return;
     this.wrapper.updateMatrixWorld(true);
@@ -764,10 +1017,6 @@ export class SkinnedAvatarInstance {
     bone.updateMatrixWorld(true);
   }
 
-  /**
-   * Helper: rotates `bone` so the vector from `bone` to `childBone` aligns cleanly with `desiredDirInRoot`!
-   * (Same exact world-direction alignment technique as Checkers `draai()`.)
-   */
   aimBoneToDirection(bone, childBone, desiredDirInRoot) {
     if (!bone || !childBone) return;
     this.wrapper.updateMatrixWorld(true);
@@ -791,7 +1040,7 @@ export class SkinnedAvatarInstance {
   /**
    * Retargets EVERY bone of the realistic Rocketbox SkinnedMesh directly from our
    * procedural FighterRig (which has already solved Pose, Verlet Active Ragdoll,
-   * 2-Bone IK Aiming, Swept-Sphere Guard Blocking, and Glove Depenetration!).
+   * 2-Point Foot Grounding & Anti-Moonwalk Leg IK, 2-Bone Arm IK Aiming, and Guard Collisions!).
    */
   syncFromRig(rig) {
     const b = this.bones;
@@ -853,7 +1102,6 @@ export class SkinnedAvatarInstance {
     const getRigDir = (objA, objB) => {
       const a = objA.getWorldPosition(new THREE.Vector3()).applyMatrix4(invRigRoot);
       const bPt = objB.getWorldPosition(new THREE.Vector3()).applyMatrix4(invRigRoot);
-      // Unscale by wrapper X/Y/Z aspect ratio so angles stay identical on heavy/light classes
       const d = bPt.sub(a);
       d.x /= wMul;
       d.z /= dMul;
@@ -877,7 +1125,7 @@ export class SkinnedAvatarInstance {
       }
     }
 
-    // 7. Left & Right Legs (Thigh -> Calf -> Foot)
+    // 7. Left & Right Legs (Thigh -> Calf -> Foot + Toe0) with exact 2-point heel-lift & anti-moonwalk!
     for (const side of ['L', 'R']) {
       const hi = rj[`hip${side}`];
       const kn = rj[`knee${side}`];
@@ -885,7 +1133,9 @@ export class SkinnedAvatarInstance {
       const bTh = b[`Bip01 ${side} Thigh`];
       const bCa = b[`Bip01 ${side} Calf`];
       const bFo = b[`Bip01 ${side} Foot`];
+      const bTo = b[`Bip01 ${side} Toe0`];
       const footBindQ = this.bindRootQuat[`Bip01 ${side} Foot`];
+      const toeBindQ = this.bindRootQuat[`Bip01 ${side} Toe0`];
 
       if (hi && kn && fo && bTh && bCa && bFo) {
         const thighDir = getRigDir(hi, kn);
@@ -893,13 +1143,12 @@ export class SkinnedAvatarInstance {
         this.aimBoneToDirection(bTh, bCa, thighDir);
         this.aimBoneToDirection(bCa, bFo, shinDir);
 
-        // Preserve natural bind-pose ankle geometry (-35.7° Foot->Toe slope!) so soles sit 100% FLAT
-        // on the floor with ZERO upward toe tilt or ankle twist; blend to full kick orientation when airborne!
         if (footBindQ) {
           const rigFootRootQ = rigRootQInv.clone().multiply(fo.getWorldQuaternion(_qB));
           const footPosRoot = fo.getWorldPosition(_vA).applyMatrix4(invRigRoot);
+          const fState = rig.footState?.[side];
 
-          // Horizontal yaw of the procedural foot (projected onto XZ floor plane)
+          // Horizontal yaw of the foot (strictly locked when both ball & heel touch the ground!)
           const footFwdXZ = _vB.set(0, 0, 1).applyQuaternion(rigFootRootQ);
           footFwdXZ.y = 0;
           if (footFwdXZ.lengthSq() < 1e-4) {
@@ -908,17 +1157,57 @@ export class SkinnedAvatarInstance {
           }
           footFwdXZ.normalize();
           const footYaw = Math.atan2(footFwdXZ.x, footFwdXZ.z);
-          const flatFootQ = _qC.setFromAxisAngle(_vUp, footYaw);
+          const yawQ = new THREE.Quaternion().setFromAxisAngle(_vUp, footYaw);
 
-          const airBlend = THREE.MathUtils.clamp((footPosRoot.y - 0.16) / 0.14, 0, 1);
-          const targetFootDeltaQ = flatFootQ.clone().slerp(rigFootRootQ, airBlend);
+          // Heel-lift pitch (positive = heel lifted, pivoting on ball of foot; negative = toes lifted on heel)
+          const pitchRad = fState ? (fState.pitchRad || 0) : 0;
+          const pitchQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitchRad);
+          const groundedFootQ = yawQ.clone().multiply(pitchQ);
+
+          const airBlend = fState && !fState.heelGrounded && !fState.ballGrounded
+            ? THREE.MathUtils.clamp((footPosRoot.y - 0.14) / 0.12, 0, 1)
+            : 0;
+          const targetFootDeltaQ = groundedFootQ.clone().slerp(rigFootRootQ, airBlend);
           this.setBoneRootQuat(bFo, targetFootDeltaQ.multiply(footBindQ));
+
+          // When heel lifts on the ball of the foot, keep Toe0 flat on the ring canvas!
+          if (bTo && toeBindQ && airBlend < 0.25 && pitchRad > 0.04) {
+            this.setBoneRootQuat(bTo, yawQ.clone().multiply(toeBindQ));
+          }
         }
       }
     }
 
-    // 8. Exact Y = 0 Floor Grounding using each GLB's own measured bind-pose ankle & toe sole heights!
+    // 8. Pin planted Rocketbox foot XZ & Y = 0 so SkinnedMesh feet NEVER slide/moonwalk relative to the rig!
     this.wrapper.updateMatrixWorld(true);
+    let anchorDx = 0;
+    let anchorDz = 0;
+    let anchorCount = 0;
+    for (const side of ['L', 'R']) {
+      const fState = rig.footState?.[side];
+      if (!fState || (!fState.ballGrounded && !fState.heelGrounded)) continue;
+      const toeBone = b[`Bip01 ${side} Toe0`];
+      const footBone = b[`Bip01 ${side} Foot`];
+      const contact = rig.footContacts?.[side];
+      if (!contact || !toeBone || !footBone) continue;
+
+      const useBall = fState.ballGrounded;
+      const rigPt = (useBall ? contact.ball : contact.heel).getWorldPosition(_vA).applyMatrix4(invRigRoot);
+      const avPt = (useBall ? toeBone : footBone).getWorldPosition(_vB).applyMatrix4(invRigRoot);
+      anchorDx += (rigPt.x - avPt.x);
+      anchorDz += (rigPt.z - avPt.z);
+      anchorCount++;
+    }
+    if (anchorCount > 0) {
+      // Smoothly clamp tiny skeleton proportion difference so planted foot stays glued to the mat
+      const dx = THREE.MathUtils.clamp(anchorDx / anchorCount, -0.18, 0.18);
+      const dz = THREE.MathUtils.clamp(anchorDz / anchorCount, -0.18, 0.18);
+      this.wrapper.position.x += dx;
+      this.wrapper.position.z += dz;
+      this.wrapper.updateMatrixWorld(true);
+    }
+
+    // Exact Y = 0 Floor Grounding using each GLB's own measured bind-pose ankle & toe sole heights!
     let minFootY = Infinity;
     for (const fName of ['Bip01 L Foot', 'Bip01 L Toe0', 'Bip01 R Foot', 'Bip01 R Toe0']) {
       const fb = b[fName];
@@ -937,8 +1226,8 @@ export class SkinnedAvatarInstance {
   }
 }
 
-export async function createSkinnedAvatar(avatarId, gloveColorHex, shortsColorHex = '#8c1d1d') {
+export async function createSkinnedAvatar(avatarId, gloveColorHex, shortsColorHex = '#8c1d1d', armsOpacity = 1.0) {
   const asset = await loadAvatarAsset(avatarId);
   if (!asset) return null;
-  return new SkinnedAvatarInstance(asset, gloveColorHex, shortsColorHex);
+  return new SkinnedAvatarInstance(asset, gloveColorHex, shortsColorHex, armsOpacity);
 }

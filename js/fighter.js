@@ -2,14 +2,15 @@ import * as THREE from 'three';
 import { WEIGHT_CLASSES } from './i18n.js';
 import { getLeatherTextures, getFabricTextures, getWrapTexture, getSkinRoughnessMap } from './textures.js';
 import { VerletChain, ActiveRagdollBody } from './verlet.js';
-import { createSkinnedAvatar } from './avatar.js';
+import { createSkinnedAvatar, loadGlovesAsset } from './avatar.js';
 
 /**
- * Anatomy v2 Stylized 3D Fighter Rig + Microsoft Rocketbox SkinnedMesh Retargeter (v6):
- * - Supports photorealistic MIT-licensed Rocketbox Sports SkinnedMesh avatars driven live
- *   by the exact procedural skeleton (2-bone IK, swept-sphere glove blocking, Y=0 grounding,
- *   height/weight physics, yellow aim spots, and Verlet Active Ragdoll).
- * - Also preserves the full Custom Procedural Builder (Anatomy v2) mode!
+ * Anatomy v2 Stylized 3D Fighter Rig + Microsoft Rocketbox SkinnedMesh Retargeter (v7):
+ * - Supports photorealistic MIT-licensed Rocketbox Sports SkinnedMesh avatars (male & female)
+ *   driven live by the exact procedural skeleton (2-bone Arm IK, 2-Point Ball+Heel Foot Grounding
+ *   with Anti-Moonwalk Leg IK, swept-sphere glove blocking, pass-through ghost arms, yellow aim spots,
+ *   and Verlet Active Ragdoll).
+ * - Uses shared CC-BY-4.0 3D sculpted boxing gloves on both realistic avatars and Custom Builder.
  */
 
 const _tmpV1 = new THREE.Vector3();
@@ -37,6 +38,19 @@ function buildLatheProfile(profilePairs, radialSegments = 22) {
   return geo;
 }
 
+function makeDefaultFootState() {
+  return {
+    initialized: false,
+    ballWorld: new THREE.Vector3(),
+    heelWorld: new THREE.Vector3(),
+    yaw: 0,
+    pitchRad: 0,
+    heelGrounded: true,
+    ballGrounded: true,
+    wasAirborne: false
+  };
+}
+
 export class FighterRig {
   constructor(config) {
     this.config = {
@@ -58,6 +72,8 @@ export class FighterRig {
     this.joints = {};
     this.markers = {};
     this.footSensors = [];
+    this.footContacts = { L: null, R: null };
+    this.footState = { L: makeDefaultFootState(), R: makeDefaultFootState() };
     this.aimSpots = {};
     this.metrics = {};
     this.ragdoll = new ActiveRagdollBody();
@@ -67,12 +83,42 @@ export class FighterRig {
     this.ponytailGroup = null;
     this.skinnedAvatar = null;
     this._avatarLoadToken = 0;
+    this._gloveLoadToken = 0;
+    this.armsOpacity = 1.0;
+    this.proceduralArmMats = [];
+    this.proceduralArmMeshes = [];
 
     this.build();
   }
 
   getWeightSpec() {
     return WEIGHT_CLASSES.find((w) => w.id === this.config.weightClass) || WEIGHT_CLASSES[3];
+  }
+
+  resetFootLocks() {
+    this.footState.L = makeDefaultFootState();
+    this.footState.R = makeDefaultFootState();
+  }
+
+  setArmsOpacity(alpha) {
+    const a = THREE.MathUtils.clamp(alpha, 0.05, 1.0);
+    this.armsOpacity = a;
+    const isTrans = a < 0.99;
+
+    for (const m of this.proceduralArmMats) {
+      if (!m) continue;
+      m.transparent = isTrans;
+      m.opacity = a;
+      m.depthWrite = !isTrans;
+      m.needsUpdate = true;
+    }
+    for (const mesh of this.proceduralArmMeshes) {
+      if (mesh) mesh.castShadow = !isTrans;
+    }
+
+    if (this.skinnedAvatar) {
+      this.skinnedAvatar.setArmsOpacity(a);
+    }
   }
 
   updateConfig(partial) {
@@ -93,6 +139,7 @@ export class FighterRig {
     }
 
     this.build(prevAvatar === this.config.avatarId && this.skinnedAvatar ? this.skinnedAvatar : null);
+    this.resetFootLocks();
   }
 
   clearRoot(keepAvatar = null) {
@@ -102,13 +149,17 @@ export class FighterRig {
     this.joints = {};
     this.markers = {};
     this.footSensors = [];
+    this.footContacts = { L: null, R: null };
     this.aimSpots = {};
     this.ponytailChain = null;
     this.ponytailMeshes = [];
     this.ponytailAnchor = null;
     this.ponytailGroup = null;
+    this.proceduralArmMats = [];
+    this.proceduralArmMeshes = [];
     this.skinnedAvatar = keepAvatar;
     this.ragdoll.reset();
+    this.resetFootLocks();
   }
 
   /**
@@ -139,11 +190,12 @@ export class FighterRig {
       }
       this.skinnedAvatar = null;
       this.setProceduralMeshesVisible(true);
+      this.setArmsOpacity(this.armsOpacity);
       return;
     }
 
     try {
-      const inst = await createSkinnedAvatar(avatarId, this.config.gloveColor, this.config.shortsColor);
+      const inst = await createSkinnedAvatar(avatarId, this.config.gloveColor, this.config.shortsColor, this.armsOpacity);
       if (token !== this._avatarLoadToken || !inst) return;
 
       if (this.skinnedAvatar && this.skinnedAvatar.wrapper.parent) {
@@ -152,6 +204,7 @@ export class FighterRig {
       this.skinnedAvatar = inst;
       this.root.add(inst.wrapper);
       this.setProceduralMeshesVisible(false);
+      inst.setArmsOpacity(this.armsOpacity);
       inst.syncFromRig(this);
     } catch (err) {
       console.warn('Could not load SkinnedMesh avatar, using procedural fallback:', err);
@@ -528,24 +581,88 @@ export class FighterRig {
     this.markers.jawLeft = jawLeftMarker;
     this.attachAimSpot('jawLeft', jawLeftMarker, 0.078, new THREE.Vector3(0.92, 0, 0.38).normalize());
 
-    // --- Sculpted Arms & Pro Boxing Gloves ---
-    this.buildArm(spine, 'L', 1, shoulderX, torsoLen * 0.82, upperArmLen, forearmLen, limbR, skinMat, gloveMat, glovePalmMat, gloveTrimMat, wrapMat, goldPatchMat);
-    this.buildArm(spine, 'R', -1, shoulderX, torsoLen * 0.82, upperArmLen, forearmLen, limbR, skinMat, gloveMat, glovePalmMat, gloveTrimMat, wrapMat, goldPatchMat);
+    // --- Sculpted Arms & Pro 3D Boxing Gloves (separate arm materials for clean 80% transparency!) ---
+    const armSkinMat = skinMat.clone();
+    const armWrapMat = wrapMat.clone();
+    const armGoldMat = goldPatchMat.clone();
+    this.proceduralArmMats.push(armSkinMat, gloveMat, glovePalmMat, gloveTrimMat, armWrapMat, armGoldMat);
+
+    this.buildArm(spine, 'L', 1, shoulderX, torsoLen * 0.82, upperArmLen, forearmLen, limbR, armSkinMat, gloveMat, glovePalmMat, gloveTrimMat, armWrapMat, armGoldMat);
+    this.buildArm(spine, 'R', -1, shoulderX, torsoLen * 0.82, upperArmLen, forearmLen, limbR, armSkinMat, gloveMat, glovePalmMat, gloveTrimMat, armWrapMat, armGoldMat);
+    this.upgradeProceduralGlovesTo3D(cfg.gloveColor);
 
     // --- Sculpted Legs & Kickboxing Shorts/Wraps ---
     this.buildLeg(pelvis, 'L', 1, hipX, thighLen, shinLen, footH, limbR, skinMat, shortsMat, shortsStripeMat, wrapMat, darkMat);
     this.buildLeg(pelvis, 'R', -1, hipX, thighLen, shinLen, footH, limbR, skinMat, shortsMat, shortsStripeMat, wrapMat, darkMat);
 
-    // --- Attach or load realistic Microsoft Rocketbox SkinnedMesh avatar (v6) ---
+    this.setArmsOpacity(this.armsOpacity);
+
+    // --- Attach or load realistic Microsoft Rocketbox SkinnedMesh avatar (v7) ---
     if (reusedAvatar) {
       this.skinnedAvatar = reusedAvatar;
       this.root.add(reusedAvatar.wrapper);
       this.setProceduralMeshesVisible(false);
       reusedAvatar.setGloveColor(cfg.gloveColor);
       reusedAvatar.setShortsColor(cfg.shortsColor);
+      reusedAvatar.setArmsOpacity(this.armsOpacity);
     } else if (cfg.avatarId && cfg.avatarId !== 'procedural') {
       this.loadAvatarMesh(cfg.avatarId);
     }
+  }
+
+  /**
+   * Asynchronously upgrades Custom Builder's procedural gloves to the shared CC-BY-4.0 3D boxing glove GLB!
+   */
+  async upgradeProceduralGlovesTo3D(gloveColorHex) {
+    const token = ++this._gloveLoadToken;
+    const asset = await loadGlovesAsset();
+    if (!asset || !asset.geoL || !asset.geoR || token !== this._gloveLoadToken) return;
+
+    const leather = getLeatherTextures();
+    const mat3D = new THREE.MeshStandardMaterial({
+      map: asset.baseMap,
+      color: new THREE.Color(gloveColorHex),
+      roughness: 0.34,
+      roughnessMap: leather.roughnessMap,
+      bumpMap: leather.bumpMap,
+      bumpScale: 0.0035,
+      metalness: 0.10,
+      envMapIntensity: 1.15,
+      side: THREE.DoubleSide
+    });
+    this.proceduralArmMats.push(mat3D);
+
+    // Right-handed basis aligning GloveL/GloveR (+X knuckles, +Y palm, -Z/+Z thumb)
+    // to Custom Builder gloveGroup (-Y knuckles, -Z palm, -X/+X thumb)!
+    const rotBasis = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(0, -1, 0),
+      new THREE.Vector3(0, 0, -1),
+      new THREE.Vector3(1, 0, 0)
+    );
+    const rotQ = new THREE.Quaternion().setFromRotationMatrix(rotBasis);
+    const showProcedural = !this.skinnedAvatar;
+
+    for (const sideKey of ['L', 'R']) {
+      const gloveGroup = this.joints[`glove${sideKey}`];
+      if (!gloveGroup) continue;
+      // Hide fallback procedural primitive glove parts (keep wrist wrap & markers!)
+      gloveGroup.children.forEach((ch) => {
+        if (ch.isMesh && ch.userData.isFallbackGlovePart) {
+          ch.visible = false;
+        }
+      });
+
+      const mesh = new THREE.Mesh(sideKey === 'L' ? asset.geoL : asset.geoR, mat3D);
+      mesh.quaternion.copy(rotQ);
+      mesh.scale.setScalar(this.config.gender === 'female' ? 0.92 : 1.0);
+      mesh.castShadow = this.armsOpacity >= 0.99;
+      mesh.receiveShadow = true;
+      mesh.visible = showProcedural;
+      gloveGroup.add(mesh);
+      this.proceduralArmMeshes.push(mesh);
+    }
+
+    this.setArmsOpacity(this.armsOpacity);
   }
 
   attachAimSpot(key, parentMarker, radius, normalDir) {
@@ -715,6 +832,7 @@ export class FighterRig {
     const upperArm = new THREE.Mesh(upperGeo, skinMat);
     upperArm.castShadow = true;
     shoulder.add(upperArm);
+    this.proceduralArmMeshes.push(upperArm);
 
     const elbow = new THREE.Group();
     elbow.position.set(0, -upperLen, 0);
@@ -724,6 +842,7 @@ export class FighterRig {
     // Seamless spherical elbow cap so bent elbows never show a step seam
     const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(0.043 * limbR, 14, 12), skinMat);
     elbow.add(elbowCap);
+    this.proceduralArmMeshes.push(elbowCap);
 
     // Smooth tapered muscular forearm (brachioradialis bulge -> slender wrist)
     const foreGeo = buildLatheProfile([
@@ -737,6 +856,7 @@ export class FighterRig {
     const forearm = new THREE.Mesh(foreGeo, skinMat);
     forearm.castShadow = true;
     elbow.add(forearm);
+    this.proceduralArmMeshes.push(forearm);
 
     // --- Pro Sculpted Leather Boxing Glove ---
     const gloveGroup = new THREE.Group();
@@ -744,7 +864,7 @@ export class FighterRig {
     elbow.add(gloveGroup);
     this.joints[`glove${sideKey}`] = gloveGroup;
 
-    // Padded leather wrist cuff
+    // Padded leather wrist cuff (fallback until shared 3D GLB glove attaches)
     const cuffGeo = buildLatheProfile([
       [0.044, 0.055],
       [0.050, 0.038],
@@ -753,11 +873,13 @@ export class FighterRig {
     ], 18);
     const cuff = new THREE.Mesh(cuffGeo, gloveMat);
     cuff.castShadow = true;
+    cuff.userData.isFallbackGlovePart = true;
     gloveGroup.add(cuff);
 
     // Wide Velcro wrist strap + embossed label patch
     const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.0545, 0.0525, 0.048, 18), gloveTrimMat);
     strap.position.y = 0.014;
+    strap.userData.isFallbackGlovePart = true;
     gloveGroup.add(strap);
 
     const cuffWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.024, 16), wrapMat);
@@ -766,6 +888,7 @@ export class FighterRig {
 
     const wristBadge = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.024, 0.012), goldPatchMat);
     wristBadge.position.set(0, 0.014, 0.050);
+    wristBadge.userData.isFallbackGlovePart = true;
     gloveGroup.add(wristBadge);
 
     // Anatomically curved padded knuckle dome
@@ -773,12 +896,14 @@ export class FighterRig {
     gloveMain.scale.set(0.95, 1.14, 0.96);
     gloveMain.position.set(0, -0.092, 0.008);
     gloveMain.castShadow = true;
+    gloveMain.userData.isFallbackGlovePart = true;
     gloveGroup.add(gloveMain);
 
     // Subtle inner palm cushion (darker leather contrast)
     const palmPad = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), glovePalmMat);
     palmPad.scale.set(0.85, 0.95, 0.65);
     palmPad.position.set(-sign * 0.018, -0.072, -0.038);
+    palmPad.userData.isFallbackGlovePart = true;
     gloveGroup.add(palmPad);
 
     // Sculpted tucked thumb lock
@@ -787,7 +912,10 @@ export class FighterRig {
     thumb.rotation.z = sign * 0.36;
     thumb.rotation.x = 0.26;
     thumb.castShadow = true;
+    thumb.userData.isFallbackGlovePart = true;
     gloveGroup.add(thumb);
+
+    this.proceduralArmMeshes.push(cuff, strap, cuffWrap, wristBadge, gloveMain, palmPad, thumb);
 
     // Center-of-glove collision marker (exact sphere center for leather-on-leather physics!)
     const centerMarker = new THREE.Object3D();
@@ -917,16 +1045,28 @@ export class FighterRig {
     sole.position.set(0, -footH * 0.90, 0.055);
     foot.add(sole);
 
-    // Exact ground-contact sensors (heel & toe)
+    // Exact 2-point ground-contact sensors in skeleton: HEEL (hak) & BALL OF FOOT (bal van de voet)
+    const soleY = -footH * 0.96;
+    const heelZ = 0.055 - footLen * 0.42;
+    const ballZ = 0.055 + footLen * 0.34;
+
     const heelSensor = new THREE.Object3D();
-    heelSensor.position.set(0, -footH * 0.96, 0.055 - footLen * 0.44);
+    heelSensor.position.set(0, soleY, heelZ);
     foot.add(heelSensor);
 
-    const toeSensor = new THREE.Object3D();
-    toeSensor.position.set(0, -footH * 0.96, 0.055 + footLen * 0.44);
-    foot.add(toeSensor);
+    const ballSensor = new THREE.Object3D();
+    ballSensor.position.set(0, soleY, ballZ);
+    foot.add(ballSensor);
 
-    this.footSensors.push(heelSensor, toeSensor);
+    this.footSensors.push(heelSensor, ballSensor);
+    this.footContacts[sideKey] = {
+      heel: heelSensor,
+      ball: ballSensor,
+      joint: foot,
+      soleY,
+      heelZ,
+      ballZ
+    };
 
     const shinMarker = new THREE.Object3D();
     shinMarker.position.set(0, -shinLen * 0.78, 0.065);
@@ -1076,6 +1216,76 @@ export class FighterRig {
 
     shoulder.quaternion.copy(origShoulderQ).slerp(ikShoulderQ, blendWeight);
     elbow.quaternion.copy(origElbowQ).slerp(ikElbowQ, blendWeight);
+    this.root.updateMatrixWorld(true);
+  }
+
+  /**
+   * Real 3D Analytical 2-Bone Leg IK Solver!
+   * Locks a grounded foot's ankle onto `targetAnkleWorldPos` while bending the knee cleanly
+   * forward along `footForwardWorldDir`, eliminating foot sliding ("moonwalking") completely.
+   */
+  solveLegIK(side, targetAnkleWorldPos, footForwardWorldDir) {
+    const hip = this.joints[`hip${side}`];
+    const knee = this.joints[`knee${side}`];
+    const pelvis = this.joints.pelvis;
+    if (!hip || !knee || !pelvis) return;
+
+    this.root.updateMatrixWorld(true);
+    const L1 = this.metrics.thighLen;
+    const L2 = this.metrics.shinLen;
+
+    const invPelvisMat = _tmpMat.copy(pelvis.matrixWorld).invert();
+    const targetInPelvis = _tmpV1.copy(targetAnkleWorldPos).applyMatrix4(invPelvisMat);
+    const hipPos = hip.position;
+
+    const toTarget = _tmpV2.subVectors(targetInPelvis, hipPos);
+    const distRaw = toTarget.length();
+    if (distRaw < 0.08) return;
+
+    const maxReach = (L1 + L2) * 0.994;
+    const minReach = Math.abs(L1 - L2) + 0.06;
+    const dist = Math.max(minReach, Math.min(maxReach, distRaw));
+
+    const dir = _tmpDir.copy(toTarget).divideScalar(distRaw);
+    const cosAlpha = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+    const alpha = Math.acos(cosAlpha);
+
+    // Transform desired foot forward direction into pelvis local space so knee ALWAYS bends forward!
+    const pelvisWorldQInv = pelvis.getWorldQuaternion(_tmpQ1).invert();
+    const pole = _tmpV3.copy(footForwardWorldDir).applyQuaternion(pelvisWorldQInv);
+    // Add slight outward natural athletic knee tracking (avoids knock-knees)
+    pole.x += (side === 'L' ? 0.14 : -0.14);
+    if (pole.lengthSq() < 1e-5) pole.set(0, 0, 1);
+    else pole.normalize();
+
+    const bendAxis = _tmpV4.crossVectors(dir, pole);
+    if (bendAxis.lengthSq() < 1e-5) bendAxis.set(1, 0, 0);
+    else bendAxis.normalize();
+
+    const perp = new THREE.Vector3().crossVectors(bendAxis, dir).normalize();
+    const thighDir = new THREE.Vector3()
+      .addScaledVector(dir, Math.cos(alpha))
+      .addScaledVector(perp, Math.sin(alpha))
+      .normalize();
+
+    const kneeLocalPos = new THREE.Vector3().copy(hipPos).addScaledVector(thighDir, L1);
+    const clampedTarget = new THREE.Vector3().copy(hipPos).addScaledVector(dir, dist);
+    const shinDir = new THREE.Vector3().subVectors(clampedTarget, kneeLocalPos).normalize();
+
+    // Build hip basis where local -Y points along thighDir and +X is knee hinge axis
+    const yAxisH = thighDir.clone().negate();
+    const xAxisH = bendAxis.clone();
+    const zAxisH = new THREE.Vector3().crossVectors(xAxisH, yAxisH).normalize();
+    xAxisH.crossVectors(yAxisH, zAxisH).normalize();
+
+    const rotMatH = new THREE.Matrix4().makeBasis(xAxisH, yAxisH, zAxisH);
+    const ikHipQ = _tmpQ1.setFromRotationMatrix(rotMatH);
+
+    const shinInHip = shinDir.clone().applyQuaternion(ikHipQ.clone().invert()).normalize();
+    const ikKneeQ = _tmpQ2.setFromUnitVectors(_tmpDown, shinInHip);
+
+    hip.quaternion.copy(ikHipQ);
+    knee.quaternion.copy(ikKneeQ);
     this.root.updateMatrixWorld(true);
   }
 
