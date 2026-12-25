@@ -219,6 +219,68 @@ export class FighterRig {
   syncSkinnedAvatar() {
     if (this.skinnedAvatar) {
       this.skinnedAvatar.syncFromRig(this);
+      this.syncAimSpotsToSkinnedAvatar();
+    }
+  }
+
+  /**
+   * Aligns any visible yellow aim-spot disc directly onto the live Rocketbox Bip01 bone surface
+   * (especially outer thigh / buitenkant bovenbeen and right/left jaw), so MoCap & paired combos
+   * never have floating or inward-offset target discs!
+   */
+  syncAimSpotsToSkinnedAvatar() {
+    const b = this.skinnedAvatar?.bones;
+    if (!b || !this.aimSpots) return;
+    this.root.updateMatrixWorld(true);
+    const rootQ = this.root.getWorldQuaternion(_tmpQ1);
+
+    const placeSpotWorld = (key, worldPos, worldNormal) => {
+      const spot = this.aimSpots[key];
+      if (!spot || !spot.group.visible || !spot.group.parent) return;
+      const parent = spot.group.parent;
+      parent.updateMatrixWorld(true);
+      const localPos = parent.worldToLocal(_tmpV3.copy(worldPos));
+      spot.group.position.copy(localPos);
+
+      const parentQInv = parent.getWorldQuaternion(_tmpQ2).invert();
+      const localNorm = _tmpV4.copy(worldNormal).normalize().applyQuaternion(parentQInv).normalize();
+      spot.group.quaternion.setFromUnitVectors(spot.normalDir, localNorm);
+    };
+
+    // 1. Lead/Left Thigh OUTSIDE (buitenkant bovenbeen = +X local outward + slight +Z front)
+    if (this.aimSpots.thighL?.group.visible && b['Bip01 L Thigh'] && b['Bip01 L Calf']) {
+      b['Bip01 L Thigh'].getWorldPosition(_tmpV1);
+      b['Bip01 L Calf'].getWorldPosition(_tmpV2);
+      const mid = _tmpV1.lerp(_tmpV2, 0.56);
+      const outDir = _tmpDir.set(0.94, 0.0, 0.34).normalize().applyQuaternion(rootQ);
+      placeSpotWorld('thighL', mid.addScaledVector(outDir, 0.088), outDir);
+    }
+
+    // 2. Rear/Right Thigh OUTSIDE (buitenkant rechter bovenbeen = -X local outward + slight +Z front)
+    if (this.aimSpots.thighR?.group.visible && b['Bip01 R Thigh'] && b['Bip01 R Calf']) {
+      b['Bip01 R Thigh'].getWorldPosition(_tmpV1);
+      b['Bip01 R Calf'].getWorldPosition(_tmpV2);
+      const mid = _tmpV1.lerp(_tmpV2, 0.56);
+      const outDir = _tmpDir.set(-0.94, 0.0, 0.34).normalize().applyQuaternion(rootQ);
+      placeSpotWorld('thighR', mid.addScaledVector(outDir, 0.088), outDir);
+    }
+
+    // 3. Head / Jaw aim spots locked cleanly to live Bip01 Head face center (+8cm above neck base)
+    if (b['Bip01 Head']) {
+      b['Bip01 Head'].getWorldPosition(_tmpV1);
+      _tmpV1.y += 0.08;
+      if (this.aimSpots.head?.group.visible) {
+        const fwd = _tmpDir.set(0, 0, 1).applyQuaternion(rootQ);
+        placeSpotWorld('head', _tmpV2.copy(_tmpV1).addScaledVector(fwd, 0.095), fwd);
+      }
+      if (this.aimSpots.jawRight?.group.visible) {
+        const jawR = _tmpDir.set(-0.90, 0, 0.42).normalize().applyQuaternion(rootQ);
+        placeSpotWorld('jawRight', _tmpV2.copy(_tmpV1).addScaledVector(jawR, 0.092), jawR);
+      }
+      if (this.aimSpots.jawLeft?.group.visible) {
+        const jawL = _tmpDir.set(0.90, 0, 0.42).normalize().applyQuaternion(rootQ);
+        placeSpotWorld('jawLeft', _tmpV2.copy(_tmpV1).addScaledVector(jawL, 0.092), jawL);
+      }
     }
   }
 
@@ -712,7 +774,7 @@ export class FighterRig {
     group.add(ring);
 
     parentMarker.add(group);
-    this.aimSpots[key] = { group, glowMat, auraMat, ringMat, disc, ring };
+    this.aimSpots[key] = { group, glowMat, auraMat, ringMat, disc, ring, normalDir: normalDir.clone() };
   }
 
   setActiveAimSpot(logicalTarget, pulseT = 0, impactFlash = 0) {

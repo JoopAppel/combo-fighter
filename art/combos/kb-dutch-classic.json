@@ -2,15 +2,15 @@
   "id": "kb-dutch-classic",
   "version": "1.0-golden-poc",
   "standardHeightCm": 180,
-  "calibratedDistanceM": 0.9128,
+  "calibratedDistanceM": 0.9619,
   "calibrationRule": "85% right-cross extension surface contact to defender chin",
   "fps": 60,
-  "totalFrames": 167,
-  "durationSec": 2.7667,
+  "totalFrames": 171,
+  "durationSec": 2.8333,
   "glbFile": "art/combos/kb-dutch-classic.glb",
   "fbxFile": "art/combos/kb-dutch-classic.fbx",
-  "glbSizeKb": 217.8,
-  "fbxSizeKb": 1008.1,
+  "glbSizeKb": 254.3,
+  "fbxSizeKb": 1056.1,
   "steps": [
     {
       "index": 0,
@@ -18,17 +18,17 @@
       "target": "head",
       "reaction": "guard_high",
       "impact": "block",
-      "startFrame": 6,
-      "impactFrame": 24,
-      "endFrame": 44,
-      "startSec": 0.1,
-      "impactSec": 0.4,
-      "endSec": 0.7333,
-      "minClearanceMm": 5.3,
+      "startFrame": 10,
+      "impactFrame": 26,
+      "endFrame": 46,
+      "startSec": 0.1667,
+      "impactSec": 0.4333,
+      "endSec": 0.7667,
+      "minClearanceMm": 6.0,
       "contactPoint": [
-        1.537,
-        -0.077,
-        0.285
+        1.493,
+        -0.162,
+        0.261
       ]
     },
     {
@@ -37,17 +37,17 @@
       "target": "head",
       "reaction": "guard_center",
       "impact": "punch_head",
-      "startFrame": 37,
-      "impactFrame": 55,
-      "endFrame": 75,
-      "startSec": 0.6167,
-      "impactSec": 0.9167,
-      "endSec": 1.25,
-      "minClearanceMm": -2.3,
+      "startFrame": 39,
+      "impactFrame": 56,
+      "endFrame": 76,
+      "startSec": 0.65,
+      "impactSec": 0.9333,
+      "endSec": 1.2667,
+      "minClearanceMm": 0.7,
       "contactPoint": [
-        1.514,
-        -0.039,
-        0.307
+        1.465,
+        -0.101,
+        0.275
       ]
     },
     {
@@ -56,17 +56,17 @@
       "target": "jawRight",
       "reaction": "head_snap",
       "impact": "punch_head",
-      "startFrame": 68,
+      "startFrame": 69,
       "impactFrame": 88,
       "endFrame": 108,
-      "startSec": 1.1333,
+      "startSec": 1.15,
       "impactSec": 1.4667,
       "endSec": 1.8,
-      "minClearanceMm": -5.1,
+      "minClearanceMm": 1.1,
       "contactPoint": [
-        1.506,
-        -0.105,
-        0.32
+        1.45,
+        -0.177,
+        0.294
       ]
     },
     {
@@ -81,11 +81,11 @@
       "startSec": 1.6833,
       "impactSec": 2.0,
       "endSec": 2.4333,
-      "minClearanceMm": 5.7,
+      "minClearanceMm": 1.1,
       "contactPoint": [
-        0.507,
-        0.21,
-        0.233
+        0.499,
+        0.12,
+        0.135
       ]
     }
   ]

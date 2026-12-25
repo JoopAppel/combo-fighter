@@ -672,30 +672,17 @@ def solve_arm_2bone_rb(arm, pose, side, target_hand_rb, pole_dir_rb=None, blend_
     pose["quats"][sh_name] = arm.pose.bones[sh_name].rotation_quaternion.copy()
     pose["quats"][el_name] = arm.pose.bones[el_name].rotation_quaternion.copy()
 
-def build_tight_dutch_guard(arm, base_pose, dst_foot_rest_up, pelvis_rest_world_r):
-    """
-    Constructs a textbook Dutch Kickboxing High Guard on Rocketbox Bip01:
-    - BOTH boxing gloves tucked tight near the fighter's own cheekbones/chin (no stretched probing arm!)
-    - BOTH elbows dropped vertically DOWN protecting the ribs (zero horizontal elbow flare!)
-    """
-    p = clone_pose(base_pose)
-    apply_pose(arm, p)
-    head_w = (arm.matrix_world @ arm.pose.bones["Bip01 Head"].head).copy()
-
-    # Left (lead) glove tucked tight near left cheekbone/brow; elbow hangs straight DOWN by left ribs!
-    l_hand_tgt = head_w + Vector((+2.5, -10.5, +17.0))
-    l_elbow_pole = Vector((-1.0, +0.20, +0.18)).normalized()
-    solve_arm_2bone_rb(arm, p, 'L', l_hand_tgt, pole_dir_rb=l_elbow_pole, blend_w=1.0)
-
-    # Right (rear) glove tucked tight by right cheek/chin; elbow hangs straight DOWN by right ribs!
-    apply_pose(arm, p)
-    head_w = (arm.matrix_world @ arm.pose.bones["Bip01 Head"].head).copy()
-    r_hand_tgt = head_w + Vector((+2.0, +9.5, +14.5))
-    r_elbow_pole = Vector((-1.0, -0.20, +0.18)).normalized()
-    solve_arm_2bone_rb(arm, p, 'R', r_hand_tgt, pole_dir_rb=r_elbow_pole, blend_w=1.0)
-
-    ground_pose_inplace(arm, p, dst_foot_rest_up, pelvis_rest_world_r)
-    return p
+def blend_arm_bones(dst_pose, ref_pose, side, weight):
+    """Blends only one arm's bone quaternions (Clavicle/UpperArm/Forearm/Hand) cleanly toward ref_pose."""
+    if weight <= 1e-4:
+        return
+    for part in ("Clavicle", "UpperArm", "Forearm", "Hand"):
+        bn = f"Bip01 {side} {part}"
+        qa = dst_pose["quats"][bn]
+        qb = ref_pose["quats"][bn]
+        if qa.dot(qb) < 0.0:
+            qb = -qb
+        dst_pose["quats"][bn] = qa.slerp(qb, weight)
 
 def aim_arm_toward_target(arm, pose, side, target_world_m, facing_sign, center_z_cm, blend_w,
                           stop_radius_m=0.175, override_pole_rb=None):
@@ -730,10 +717,10 @@ def aim_arm_toward_target(arm, pose, side, target_world_m, facing_sign, center_z
 
 def solve_strike_with_hard_collision_stop(arm, raw_frames, guard_pose, defender_guard_pose,
                                           defender_reaction_frames, d_std_m, strike_kind,
-                                          pelvis_rest_world_r, dst_foot_rest_up):
+                                          pelvis_rest_world_r, dst_foot_rest_up, defender_idle_cycle=None):
     """
     Takes a single strike's 60 FPS frames and guarantees:
-    1. Clean launch from tight Dutch High Guard (vertical elbows, gloves by face!).
+    1. Clean launch from authentic Bouncing Fight Idle boxing stance (natural relaxed guard & elbows!).
     2. Exact surface contact at calibrated distance D_std (jaw-height horizontal hook, nose/chin straight punches,
        outside-thigh Dutch low kick).
     3. HARD NO-CLIPPING STOP at surface contact + synchronized Defender reaction on exact frame `f_hit`.
@@ -742,7 +729,7 @@ def solve_strike_with_hard_collision_stop(arm, raw_frames, guard_pose, defender_
     n = len(raw_frames)
     frames = [clone_pose(p) for p in raw_frames]
 
-    # Blend the opening 8 frames cleanly from tight Dutch High Guard so no outstretched probing arm leaks in!
+    # Blend the opening 8 frames cleanly from authentic Bouncing Fight Idle stance
     lead_in = min(8, n // 3)
     for i in range(lead_in):
         w = smoothstep01(i / max(1, lead_in))
@@ -752,7 +739,6 @@ def solve_strike_with_hard_collision_stop(arm, raw_frames, guard_pose, defender_
     def_guard_j = eval_world_joints(arm, defender_guard_pose, -1.0, +half_d_cm)
 
     # Exact jaw/cheek height targets (+0.075..0.085m above Bip01 Head neck-base!)
-    # Left Hook gets an explicit horizontal elbow pole at jaw height for textbook Dutch left hook!
     punch_cfg = {
         "jab":       ("L", def_guard_j["Bip01 Head"] + Vector((+0.085,  0.000, -0.04)), 0.184, Vector((-0.85, -0.35, +0.15)).normalized()),
         "cross":     ("R", def_guard_j["Bip01 Head"] + Vector((+0.075,  0.000, -0.02)), 0.180, Vector((-0.85, +0.35, +0.15)).normalized()),
@@ -766,17 +752,10 @@ def solve_strike_with_hard_collision_stop(arm, raw_frames, guard_pose, defender_
             w = smoothstep01((i - max(0, peak_raw - 12)) / 12.0) if i <= peak_raw else (1.0 - smoothstep01((i - peak_raw) / 10.0))
             aim_arm_toward_target(arm, fp, side, tgt_m, +1.0, -half_d_cm, w, stop_radius_m=stop_r, override_pole_rb=pole_rb)
 
-    # Keep non-striking guard hand tucked tightly by cheekbones with vertical elbow during every strike!
-    off_side = 'R' if strike_kind in ('jab', 'lead_hook') else ('L' if strike_kind == 'cross' else 'L')
+    # Keep non-striking guard hand naturally tucked using authentic Bouncing Fight Idle arm pose!
+    off_side = 'R' if strike_kind in ('jab', 'lead_hook') else 'L'
     for fp in frames:
-        apply_pose(arm, fp)
-        head_w = (arm.matrix_world @ arm.pose.bones["Bip01 Head"].head).copy()
-        if off_side == 'R':
-            solve_arm_2bone_rb(arm, fp, 'R', head_w + Vector((+2.0, +9.5, +14.5)),
-                               pole_dir_rb=Vector((-1.0, -0.20, +0.18)).normalized(), blend_w=0.85)
-        else:
-            solve_arm_2bone_rb(arm, fp, 'L', head_w + Vector((+2.5, -10.5, +17.0)),
-                               pole_dir_rb=Vector((-1.0, +0.20, +0.18)).normalized(), blend_w=0.85)
+        blend_arm_bones(fp, guard_pose, off_side, 0.55)
 
     # Evaluate clearance along every frame of the strike
     clearances = []
@@ -840,7 +819,14 @@ def solve_strike_with_hard_collision_stop(arm, raw_frames, guard_pose, defender_
     def_solved = []
     for i in range(total_len):
         if i < f_hit:
-            def_solved.append(clone_pose(defender_guard_pose))
+            if defender_idle_cycle:
+                # Subtle live fight-idle bounce while waiting for strike!
+                idle_p = defender_idle_cycle[i % len(defender_idle_cycle)]
+                # Blend smoothly to canonical guard right before impact so reaction starts cleanly
+                t_pre = smoothstep01(max(0.0, (i - max(0, f_hit - 6)) / 6.0))
+                def_solved.append(blend_pose(idle_p, defender_guard_pose, t_pre))
+            else:
+                def_solved.append(clone_pose(defender_guard_pose))
         else:
             ri = i - f_hit
             def_solved.append(clone_pose(defender_reaction_frames[ri] if ri < len(defender_reaction_frames) else defender_guard_pose))
@@ -874,27 +860,29 @@ def bake_golden_dutch_classic():
     print("BAKING GOLDEN PROOF-OF-CONCEPT COMBO: kb-dutch-classic (1-2-3-Low Kick)")
     print("=" * 72)
 
-    # 1. Retarget our 4 clean 60 FPS source clips onto Rocketbox Bip01
+    # 1. Retarget authentic Bouncing Fight Idle.fbx + 4 clean 60 FPS strike clips onto Rocketbox Bip01
+    idle_raw     = retarget_clip_to_frames("Bouncing Fight Idle.fbx", "mixamo", 1.0, 120.0, max_pel_fwd_cm=8.0)
     jab_raw      = retarget_clip_to_frames("MotionSmith_jab_take1.fbx", "ue5", 6.0, 29.0)
     cross_raw    = retarget_clip_to_frames("MotionSmith_cross_punch_take5.fbx", "ue5", 7.0, 32.0)
     hook_raw     = retarget_clip_to_frames("Hook(1).fbx", "mixamo", 8.0, 52.0, max_pel_fwd_cm=16.0)
     lowkick_raw  = retarget_clip_to_frames("MotionSmith_right_low_kick_to_leg_41e06f_take3.fbx", "ue5", 13.0, 43.0,
                                            extra_mode="dutch_low_kick", max_pel_fwd_cm=22.0)
 
-    # Canonical Tight Dutch High Guard: gloves tucked tight by cheekbones, BOTH elbows hanging vertically down!
+    # Canonical Authentic Fighting Guard = real MoCap Bouncing Fight Idle.fbx frame 0!
     arm = load_clean_rb_armature()
     dst_arm_r = arm.matrix_world.to_3x3().normalized()
     dst_foot_rest_up = min((arm.matrix_world @ arm.pose.bones[n].head).x
                            for n in ("Bip01 L Foot", "Bip01 R Foot", "Bip01 L Toe0", "Bip01 R Toe0"))
     pelvis_rest_world_r = (dst_arm_r @ arm.pose.bones["Bip01 Pelvis"].bone.matrix_local.to_3x3().normalized()).copy()
 
-    guard_pose = build_tight_dutch_guard(arm, jab_raw[0], dst_foot_rest_up, pelvis_rest_world_r)
+    guard_pose = clone_pose(idle_raw[0])
+    ground_pose_inplace(arm, guard_pose, dst_foot_rest_up, pelvis_rest_world_r)
     defender_guard = clone_pose(guard_pose)
 
     # 2. Step 1 Calibration: Exact 85%-Extension Right Cross Distance D_std!
     d_std_m, cal_f85 = calibrate_distance_85pct_cross(arm, cross_raw, defender_guard)
 
-    # 3. Build synchronized physical Defender reactions
+    # 3. Build synchronized physical Defender reactions starting cleanly from Bouncing Fight Idle guard
     react_guard_high = build_guard_absorb_clip(arm, defender_guard, n_frames=22)
     react_cross_snap = build_head_snap_clip(arm, defender_guard, yaw_dir=-0.35, intensity=0.85, n_frames=26)
     react_hook_snap  = build_head_snap_clip(arm, defender_guard, yaw_dir=-1.0,  intensity=1.15, n_frames=30)
@@ -908,13 +896,17 @@ def bake_golden_dutch_classic():
         ("rear_low_kick", lowkick_raw, react_leg_buckle, "leg_buckle",   "kick_low",   "leadThigh"),
     ]
 
-    # Stitch onto ONE continuous 60 FPS paired timeline (Intro Guard -> 1 -> 2 -> 3 -> 4 -> Outro Guard)
-    INTRO_F = 14
-    OUTRO_F = 20
+    # Stitch onto ONE continuous 60 FPS paired timeline (Live Bouncing Intro -> 1 -> 2 -> 3 -> 4 -> Bouncing Outro)
+    INTRO_F = 18
+    OUTRO_F = 24
     CROSSFADE_F = 8
 
-    atk_timeline = [clone_pose(guard_pose) for _ in range(INTRO_F)]
-    def_timeline = [clone_pose(defender_guard) for _ in range(INTRO_F)]
+    # Intro: authentic subtle Bouncing Fight Idle rhythm before opening the Jab!
+    atk_timeline = [clone_pose(idle_raw[i % len(idle_raw)]) for i in range(INTRO_F)]
+    def_timeline = [clone_pose(idle_raw[(i + 15) % len(idle_raw)]) for i in range(INTRO_F)]
+    for i in range(INTRO_F):
+        ground_pose_inplace(arm, atk_timeline[i], dst_foot_rest_up, pelvis_rest_world_r)
+        ground_pose_inplace(arm, def_timeline[i], dst_foot_rest_up, pelvis_rest_world_r)
     step_meta = []
 
     def_lead_thigh_lat = eval_world_joints(arm, defender_guard, -1.0, +d_std_m * 50.0)["Bip01 L Thigh"].y
@@ -923,7 +915,7 @@ def bake_golden_dutch_classic():
     for idx, (s_key, s_raw, d_react, react_name, impact_kind, target_zone) in enumerate(step_defs):
         atk_s, def_s, local_hit, min_cl, hit_pt = solve_strike_with_hard_collision_stop(
             arm, s_raw, guard_pose, defender_guard, d_react, d_std_m, s_key,
-            pelvis_rest_world_r, dst_foot_rest_up
+            pelvis_rest_world_r, dst_foot_rest_up, defender_idle_cycle=idle_raw
         )
 
         # Blend cleanly into timeline using CROSSFADE_F overlap
