@@ -15,7 +15,9 @@ import {
   resolveClipId,
   loadMocapClip,
   getCachedMocapClip,
-  preloadEssentialClips
+  preloadEssentialClips,
+  loadPairedCombo,
+  getCachedPairedCombo
 } from './mocap.js';
 import {
   solveGroundContact,
@@ -33,11 +35,14 @@ const SKIN_TONES = ['#f5d0b5', '#e4b38f', '#c98e64', '#9c6340', '#693f26', '#4a2
 const GLOVE_COLORS = ['#c92a2a', '#2467c4', '#1c1f26', '#e09a26', '#218c54', '#e8ebf2'];
 const SHORTS_COLORS = ['#1d222b', '#8c1d1d', '#1c407a', '#2e593e', '#d6d9e0', '#b8761c'];
 
+// Standard height locked to 180cm while calibrating 3D paired combos (ready for future 3x3=9 length variants)
+const STANDARD_HEIGHT_CM = 180;
+
 const FIGHTER_PRESETS = {
-  balanced: { avatarId: 'muaythai_m', gender: 'male', heightCm: 180, weightClass: 'welterweight', hairStyle: 'short', hairColor: '#241811', skinTone: '#e4b38f', shortsColor: '#8c1d1d' },
-  heavy: { avatarId: 'boxer_m', gender: 'male', heightCm: 196, weightClass: 'heavyweight', hairStyle: 'buzz', hairColor: '#191412', skinTone: '#c98e64' },
-  light: { avatarId: 'kickboxer_m', gender: 'male', heightCm: 168, weightClass: 'featherweight', hairStyle: 'spiky', hairColor: '#3d281a', skinTone: '#e4b38f' },
-  female: { avatarId: 'muaythai_w', gender: 'female', heightCm: 170, weightClass: 'featherweight', hairStyle: 'ponytail', hairColor: '#7a4b25', skinTone: '#f5d0b5', shortsColor: '#8c1d1d' }
+  balanced: { avatarId: 'muaythai_m', gender: 'male', heightCm: STANDARD_HEIGHT_CM, weightClass: 'welterweight', hairStyle: 'short', hairColor: '#241811', skinTone: '#e4b38f', shortsColor: '#8c1d1d' },
+  heavy: { avatarId: 'boxer_m', gender: 'male', heightCm: STANDARD_HEIGHT_CM, weightClass: 'heavyweight', hairStyle: 'buzz', hairColor: '#191412', skinTone: '#c98e64' },
+  light: { avatarId: 'kickboxer_m', gender: 'male', heightCm: STANDARD_HEIGHT_CM, weightClass: 'featherweight', hairStyle: 'spiky', hairColor: '#3d281a', skinTone: '#e4b38f' },
+  female: { avatarId: 'muaythai_w', gender: 'female', heightCm: STANDARD_HEIGHT_CM, weightClass: 'featherweight', hairStyle: 'ponytail', hairColor: '#7a4b25', skinTone: '#f5d0b5', shortsColor: '#8c1d1d' }
 };
 
 // =========================================================================
@@ -191,7 +196,7 @@ const attacker = new FighterRig({
   name: _initAtkAv.gender === 'female' ? 'Jorina' : 'Rico',
   avatarId: _initAtkAv.avatarId,
   gender: _initAtkAv.gender,
-  heightCm: _initAtkAv.gender === 'female' ? 172 : 184,
+  heightCm: STANDARD_HEIGHT_CM,
   weightClass: _initAtkAv.gender === 'female' ? 'featherweight' : 'middleweight',
   stance: 'orthodox',
   hairStyle: _initAtkAv.gender === 'female' ? 'ponytail' : 'short',
@@ -205,7 +210,7 @@ const defender = new FighterRig({
   name: 'Sparring Partner',
   avatarId: _initDefAv.avatarId,
   gender: _initDefAv.gender,
-  heightCm: _initDefAv.gender === 'female' ? 170 : 180,
+  heightCm: STANDARD_HEIGHT_CM,
   weightClass: _initDefAv.gender === 'female' ? 'featherweight' : 'welterweight',
   stance: 'orthodox',
   hairStyle: _initDefAv.gender === 'female' ? 'ponytail' : 'buzz',
@@ -218,10 +223,27 @@ const defender = new FighterRig({
 scene.add(attacker.root);
 scene.add(defender.root);
 
-// Optimal fighting distance derived from both fighters' reach so strikes cleanly connect in 3D!
+function getActivePairedCombo(combo = null) {
+  const c = combo || (state.filteredCombos[state.comboIndex] || COMBINATIONS[0]);
+  if (!c?.bakedComboId) return null;
+  if (attacker.config.stance !== 'orthodox' || defender.config.stance !== 'orthodox') return null;
+  const cached = getCachedPairedCombo(c.bakedComboId);
+  if (!cached) loadPairedCombo(c.bakedComboId).then((loaded) => {
+    if (loaded) positionFightersByReach();
+  });
+  return cached;
+}
+
+// Optimal fighting distance: uses exact 85%-Cross calibrated D_std when a paired 3D combo is active!
 function positionFightersByReach() {
-  const avgReach = 0.5 * (attacker.metrics.reachM + defender.metrics.reachM);
-  const halfDist = Math.max(0.49, Math.min(0.72, avgReach * 0.77));
+  const paired = getActivePairedCombo();
+  let halfDist;
+  if (paired?.meta?.calibratedDistanceM) {
+    halfDist = paired.meta.calibratedDistanceM * 0.5;
+  } else {
+    const avgReach = 0.5 * (attacker.metrics.reachM + defender.metrics.reachM);
+    halfDist = Math.max(0.49, Math.min(0.72, avgReach * 0.77));
+  }
   attacker.root.position.set(-halfDist, 0, 0);
   attacker.root.rotation.y = Math.PI / 2;
   defender.root.position.set(halfDist, 0, 0);
@@ -1063,6 +1085,11 @@ function updateBoringMode(dt) {
 
 function preloadComboClips(combo) {
   if (!combo) return;
+  if (combo.bakedComboId) {
+    loadPairedCombo(combo.bakedComboId).then((loaded) => {
+      if (loaded) positionFightersByReach();
+    });
+  }
   loadAnimationManifest().then(() => {
     for (const st of combo.steps) {
       const aId = resolveClipId({ strike: st.strike, gender: attacker.config.gender });
@@ -1489,6 +1516,176 @@ function applyCombatMocapIfAvailable(step, u, meta) {
   }
 }
 
+function getPairedContactWorldPos(step) {
+  const b = defender.skinnedAvatar?.bones;
+  if (b) {
+    const out = new THREE.Vector3();
+    if (step.target === 'leadThigh' && b['Bip01 L Thigh'] && b['Bip01 L Calf']) {
+      const p1 = b['Bip01 L Thigh'].getWorldPosition(new THREE.Vector3());
+      const p2 = b['Bip01 L Calf'].getWorldPosition(new THREE.Vector3());
+      return out.addVectors(p1, p2).multiplyScalar(0.5);
+    }
+    if ((step.target === 'head' || step.target === 'jawRight' || step.target === 'jawLeft') && b['Bip01 Head']) {
+      return b['Bip01 Head'].getWorldPosition(out);
+    }
+    if (b['Bip01 Spine2']) return b['Bip01 Spine2'].getWorldPosition(out);
+  }
+  return defender.getWorldMarker(step.target);
+}
+
+/**
+ * Drives BOTH 180cm fighters through a single 85%-Cross calibrated, no-clipping 60 FPS paired 3D combo!
+ * Supports 10%..100% slow-mo, step-by-step buttons (1-2-3-4), pause, inter-strike pause, and seamless looping.
+ */
+function runPairedComboFrame(paired, combo, dt, timeSec, weightRatio) {
+  const meta = paired.meta;
+  const dur = Math.max(0.01, meta.durationSec);
+  const bSteps = meta.steps || [];
+
+  // Keep underlying procedural rig in clean neutral guard so yellow aim-spot discs track accurately
+  attacker.applyPose(computeIdlePose(timeSec, 0));
+  defender.applyPose(computeIdlePose(timeSec, 1.8));
+  solveGroundContact(attacker, false, 0);
+  solveGroundContact(defender, false, 0);
+
+  if (state.isPlaying) {
+    if (state.loopPauseTimer > 0) {
+      state.loopPauseTimer -= dt;
+      attacker.setScrubbedMocapClip(paired.attackerClip, 0, 1.0);
+      defender.setScrubbedMocapClip(paired.defenderClip, 0, 1.0);
+      defender.setActiveAimSpot(null);
+      vfx.clearTrail();
+      if (state.loopPauseTimer <= 0) {
+        positionFightersByReach();
+        state.stepIndex = 0;
+        state.stepProgress = 0;
+        state.interStrikeTimer = 0;
+        resetStepTriggers();
+        sound.playBellTick(true);
+      }
+      return;
+    }
+
+    if (state.interStrikeTimer > 0) {
+      state.interStrikeTimer = Math.max(0, state.interStrikeTimer - dt);
+      const bNext = bSteps[state.stepIndex] || bSteps[0];
+      const holdNorm = Math.min(0.995, (bNext?.windowStartSec || 0) / dur);
+      attacker.setScrubbedMocapClip(paired.attackerClip, holdNorm, 1.0);
+      defender.setScrubbedMocapClip(paired.defenderClip, holdNorm, 1.0);
+      vfx.clearTrail();
+      const nextStep = combo.steps[state.stepIndex];
+      if (state.aimSpotsEnabled && nextStep && nextStep.impact !== 'evade') {
+        defender.setActiveAimSpot(nextStep.target, timeSec, 0);
+      } else {
+        defender.setActiveAimSpot(null);
+      }
+      return;
+    }
+
+    const step = combo.steps[state.stepIndex];
+    const bStep = bSteps[state.stepIndex] || bSteps[bSteps.length - 1];
+    const winStart = bStep ? bStep.windowStartSec : 0;
+    const winEnd = bStep ? bStep.windowEndSec : dur;
+    const winDur = Math.max(0.18, winEnd - winStart);
+    const stepDuration = winDur / Math.max(0.05, state.speed);
+
+    state.stepProgress += dt / stepDuration;
+    const u = Math.min(1, state.stepProgress);
+    const clipSec = winStart + u * winDur;
+    const normT = Math.min(0.998, Math.max(0, clipSec / dur));
+
+    // Synchronized 60 FPS dual-fighter scrub (ZERO clipping, ZERO snap, ZERO foot slide!)
+    attacker.setScrubbedMocapClip(paired.attackerClip, normT, 1.0);
+    defender.setScrubbedMocapClip(paired.defenderClip, normT, 1.0);
+
+    updateStepHighlight(state.stepIndex);
+    const isKick = step.limb === 'rearShin' || step.limb === 'leadShin' || step.limb === 'rearKnee' || step.limb === 'leadFoot';
+
+    // Aim spot visibility
+    if (state.aimSpotsEnabled && step.impact !== 'evade' && u < 0.88) {
+      defender.setActiveAimSpot(step.target, timeSec, state.impactFlash);
+    } else {
+      defender.setActiveAimSpot(null);
+    }
+
+    // Whoosh sound slightly before impact
+    const impactSec = bStep ? bStep.impactSec : (winStart + winDur * 0.45);
+    if (clipSec >= Math.max(winStart + 0.04, impactSec - 0.14) && state.whooshFiredForStep !== state.stepIndex) {
+      state.whooshFiredForStep = state.stepIndex;
+      const isSetup = step.impact === 'block';
+      sound.playWhoosh(isKick, isSetup ? state.intensity * 0.65 : state.intensity, attacker.metrics.massKg);
+      updateHudForStep(step, false, null);
+    }
+
+    // Exact calibrated 3D surface-contact impact trigger!
+    if (clipSec >= impactSec && state.impactFiredForStep !== state.stepIndex) {
+      state.impactFiredForStep = state.stepIndex;
+      state.collisionU = u;
+      const isBlock = !state.defenderGhostArms && step.impact === 'block';
+      state.collisionZone = isBlock ? 'guard' : (step.target === 'leadThigh' ? 'leadThigh' : 'head');
+      state.impactFlash = step.impact === 'evade' ? 0 : (isBlock ? 0.65 : 1.0);
+      const soundKind = (state.defenderGhostArms && step.impact === 'block') ? 'punch_head' : step.impact;
+      sound.playImpact(soundKind, isBlock ? state.intensity * 0.6 : state.intensity, attacker.metrics.massKg);
+      const contactPos = getPairedContactWorldPos(step);
+      vfx.spawnImpact(contactPos, soundKind, state.intensity, weightRatio);
+      updateHudForStep(step, true, state.collisionZone);
+    }
+
+    // Advance cleanly to next step (0.0s delay = 100% seamless continuous movie!)
+    if (state.stepProgress >= 1) {
+      vfx.clearTrail();
+      if (state.singleStepMode) {
+        setPlaying(false);
+        state.stepProgress = 0;
+      } else if (state.stepIndex < combo.steps.length - 1) {
+        state.stepIndex++;
+        state.stepProgress = 0;
+        state.collisionU = null;
+        state.collisionZone = null;
+        state.interStrikeTimer = state.strikeDelaySec;
+      } else if (state.loopEnabled) {
+        state.loopPauseTimer = Math.max(0.45, state.strikeDelaySec + 0.45);
+        updateStepHighlight(-1);
+        document.getElementById('hud-reaction-line').textContent = t().loopCountdown;
+        sound.playBellTick(false);
+      } else {
+        setPlaying(false);
+        state.stepIndex = 0;
+        state.stepProgress = 0;
+        updateStepHighlight(-1);
+      }
+    }
+  } else if (state.stepProgress > 0 && state.stepProgress < 1) {
+    // Paused mid-strike: hold exact paired 60 FPS frame!
+    const step = combo.steps[state.stepIndex];
+    const bStep = bSteps[state.stepIndex] || bSteps[0];
+    const clipSec = bStep.windowStartSec + state.stepProgress * (bStep.windowEndSec - bStep.windowStartSec);
+    const normT = Math.min(0.998, Math.max(0, clipSec / dur));
+    attacker.setScrubbedMocapClip(paired.attackerClip, normT, 1.0);
+    defender.setScrubbedMocapClip(paired.defenderClip, normT, 1.0);
+    if (state.aimSpotsEnabled && step && step.impact !== 'evade') {
+      defender.setActiveAimSpot(step.target, timeSec, 0);
+    } else {
+      defender.setActiveAimSpot(null);
+    }
+  } else {
+    // Idle in calibrated orthodox guard (frame 0) so pressing Play starts with ZERO jump!
+    attacker.setScrubbedMocapClip(paired.attackerClip, 0, 1.0);
+    defender.setScrubbedMocapClip(paired.defenderClip, 0, 1.0);
+    if (state.aimSpotsEnabled && state.activeTab === 'dojo' && state.boringStage === 'none' && !state.introFlyIn?.active) {
+      const previewIdx = state.hoveredStepIndex >= 0 ? state.hoveredStepIndex : 0;
+      const previewStep = combo.steps[previewIdx];
+      if (previewStep && previewStep.impact !== 'evade') {
+        defender.setActiveAimSpot(previewStep.target, timeSec, 0);
+      } else {
+        defender.setActiveAimSpot(null);
+      }
+    } else {
+      defender.setActiveAimSpot(null);
+    }
+  }
+}
+
 function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - lastTime) / 1000);
@@ -1520,7 +1717,13 @@ function animate(now) {
   // Time-scale Verlet physics smoothly with slow-motion playback so hair & whiplash look cinematic!
   const verletDt = state.isPlaying ? dt * Math.max(0.22, Math.min(1.25, state.speed)) : dt;
 
-  if (state.isPlaying) {
+  // Check if this combo uses our Offline-Calibrated Paired 3D Combo Pipeline (Zero Clipping, 60 FPS!)
+  const paired = getActivePairedCombo(combo);
+  const usePairedMode = Boolean(paired && state.activeTab === 'dojo' && state.boringStage === 'none' && !inFlyIn);
+
+  if (usePairedMode) {
+    runPairedComboFrame(paired, combo, dt, timeSec, weightRatio);
+  } else if (state.isPlaying) {
     if (state.loopPauseTimer > 0) {
       state.loopPauseTimer -= dt;
       _hasPrevWeaponPos = false;

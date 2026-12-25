@@ -14,11 +14,12 @@ export const COMBINATIONS = [
   // =========================================================================
   {
     id: 'kb-dutch-classic',
+    bakedComboId: 'kb-dutch-classic',
     discipline: 'kickboxing',
     difficulty: 'basic',
     name: {
-      nl: 'Dutch Classic (1-2-3-Low Kick)',
-      en: 'Dutch Classic (1-2-3-Low Kick)'
+      nl: '★ 3D Proef-Combo: Dutch Classic (1-2-3-Low Kick)',
+      en: '★ 3D Proof Combo: Dutch Classic (1-2-3-Low Kick)'
     },
     notation: 'Jab → Cross → Left Hook → Right Low Kick',
     fighter: 'Ernesto Hoost ("Mr. Perfect"), Rob Kaman, Andy Souwer',

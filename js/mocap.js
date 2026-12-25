@@ -162,6 +162,62 @@ export function preloadEssentialClips() {
     priority.filter((id) => available.has(id)).forEach((id) => {
       loadMocapClip(id);
     });
+    loadPairedCombo('kb-dutch-classic');
     return m;
   });
 }
+
+// ============================================================================
+// Paired 3D Calibrated Combo Loader (Dual-Fighter 60 FPS Baked GLB + JSON)
+// ============================================================================
+
+const _pairedCache = new Map();
+const _pairedPromises = new Map();
+
+export function loadPairedCombo(comboId) {
+  if (!comboId) return Promise.resolve(null);
+  if (_pairedCache.has(comboId)) return Promise.resolve(_pairedCache.get(comboId));
+  if (_pairedPromises.has(comboId)) return _pairedPromises.get(comboId);
+
+  const p = fetch(`./art/combos/${comboId}.json`)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    })
+    .then((meta) => loader.loadAsync(`./${meta.glbFile}`).then((gltf) => {
+      const anims = gltf.animations || [];
+      const rawAtk = anims.find((a) => a.name === 'attacker') || anims[0];
+      const rawDef = anims.find((a) => a.name === 'defender') || anims[1] || anims[0];
+      if (!rawAtk || !rawDef) return null;
+      // Precompute strictly contiguous step boundaries [tStart, tEnd] across the continuous timeline
+      // so Step 1 -> 2 -> 3 -> 4 flows with ZERO overlap repeat and ZERO 1-frame snap!
+      const steps = meta.steps || [];
+      const bounds = steps.map((s, idx) => {
+        const prev = steps[idx - 1];
+        const next = steps[idx + 1];
+        const tStart = idx === 0 ? 0 : 0.5 * (prev.endSec + s.startSec);
+        const tEnd = idx === steps.length - 1 ? meta.durationSec : 0.5 * (s.endSec + next.startSec);
+        return { ...s, windowStartSec: tStart, windowEndSec: tEnd };
+      });
+      const paired = {
+        id: comboId,
+        meta: { ...meta, steps: bounds },
+        attackerClip: sanitizeBip01Clip(rawAtk, `${comboId}:attacker`),
+        defenderClip: sanitizeBip01Clip(rawDef, `${comboId}:defender`)
+      };
+      _pairedCache.set(comboId, paired);
+      return paired;
+    }))
+    .catch((err) => {
+      console.warn(`[Mocap] Could not load paired 3D combo "${comboId}":`, err);
+      return null;
+    });
+
+  _pairedPromises.set(comboId, p);
+  return p;
+}
+
+export function getCachedPairedCombo(comboId) {
+  return comboId ? (_pairedCache.get(comboId) || null) : null;
+}
+
