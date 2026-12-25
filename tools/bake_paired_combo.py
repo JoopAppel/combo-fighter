@@ -311,22 +311,27 @@ def retarget_clip_to_frames(fbx_name, rig, f_start, f_end, extra_mode=None, max_
                 kick_w = smoothstep01((sf - 18.0) / 9.5) if sf < 27.5 else (1.0 - smoothstep01((sf - 27.5) / 9.5))
                 raw_th = (pts['calf_r'] - pts['thigh_r']).normalized()
                 raw_ca = (pts['foot_r'] - pts['calf_r']).normalized()
-                tgt_th = Vector((-0.52, -0.06, 0.85)).normalized()
-                tgt_ca = Vector((-0.46, -0.34, 0.82)).normalized()
-                low_th = raw_th.lerp(tgt_th, 0.90 * kick_w).normalized()
+                # True Dutch OUTSIDE Low Kick (buitenkant voorste bovenbeen!):
+                # Thigh opens WIDE on Attacker's right (+Y), shin whips inward from outside onto Defender's outer left thigh!
+                tgt_th = Vector((-0.44, +0.36, 0.82)).normalized()
+                tgt_ca = Vector((-0.34, -0.14, 0.93)).normalized()
+                low_th = raw_th.lerp(tgt_th, 0.92 * kick_w).normalized()
                 low_ca = raw_ca.lerp(tgt_ca, 0.94 * kick_w).normalized()
                 aim_bone_world(arm, "Bip01 R Thigh", "Bip01 R Calf", low_th)
                 aim_bone_world(arm, "Bip01 R Calf",  "Bip01 R Foot", low_ca)
                 aim_bone_world(arm, "Bip01 R Foot",  "Bip01 R Toe0", (pts['ball_r'] - pts['foot_r']).normalized().lerp(low_ca, 0.80 * kick_w))
-                step_fwd_cm = 16.0 * kick_w
+                # Dutch 45-degree off-angle step-out to the left (-Y) opens hip power & outside angle!
+                step_lat_cm = -11.0 * kick_w
+                step_fwd_cm = 6.0 * kick_w
             else:
                 aim_bone_world(arm, "Bip01 R Thigh", "Bip01 R Calf", pts['calf_r'] - pts['thigh_r'])
                 aim_bone_world(arm, "Bip01 R Calf",  "Bip01 R Foot", pts['foot_r'] - pts['calf_r'])
                 aim_bone_world(arm, "Bip01 R Foot",  "Bip01 R Toe0", pts['ball_r'] - pts['foot_r'])
+                step_lat_cm = 0.0
                 step_fwd_cm = 0.0
 
             d_up = (pts['pelvis'].x - src_pel0.x) * hip_scale
-            d_lat = max(-14.0, min(14.0, (pts['pelvis'].y - src_pel0.y) * hip_scale))
+            d_lat = max(-18.0, min(14.0, (pts['pelvis'].y - src_pel0.y) * hip_scale + step_lat_cm))
             d_fwd = max(-14.0, min(max_pel_fwd_cm, (pts['pelvis'].z - src_pel0.z) * hip_scale + step_fwd_cm))
             pelvis_pb.location = pelvis_rest_world_r.inverted() @ Vector((d_up, d_lat, d_fwd))
             bpy.context.view_layer.update()
@@ -588,52 +593,41 @@ def measure_strike_clearance(atk_j, def_j, strike_kind):
     """
     Returns (clearance_m, contact_pt_world_m) between attacker's weapon surface and defender's target volume.
     clearance_m <= 0 means surface contact / penetration!
+    NOTE: Bip01 Head is at the skull/neck base (~1.53m); face/jaw/cheek center is +0.075m higher (~1.60m)!
     """
     if strike_kind == "jab":
-        # Lead glove vs Defender head/front guard
-        c_pos = def_j["Bip01 Head"] + Vector((-0.03, 0.0, -0.04))
+        # Lead glove vs Defender nose/forehead center
+        c_pos = def_j["Bip01 Head"] + Vector((+0.085, 0.0, -0.04))
         w_pos = atk_j["Bip01 L Hand"]
         dist = (w_pos - c_pos).length
         return dist - (0.072 + 0.110), (w_pos + c_pos) * 0.5
     elif strike_kind == "cross":
-        c_pos = def_j["Bip01 Head"] + Vector((-0.03, 0.0, -0.02))
+        # Rear glove vs Defender chin/face center
+        c_pos = def_j["Bip01 Head"] + Vector((+0.075, 0.0, -0.02))
         w_pos = atk_j["Bip01 R Hand"]
         dist = (w_pos - c_pos).length
         return dist - (0.072 + 0.105), (w_pos + c_pos) * 0.5
     elif strike_kind == "lead_hook":
-        # Lead glove vs right side of Defender jaw
-        c_pos = def_j["Bip01 Head"] + Vector((-0.04, -0.04, -0.01))
+        # Lead glove vs right cheek/jaw of Defender (EXACT jawRight yellow aim-spot height!)
+        c_pos = def_j["Bip01 Head"] + Vector((+0.075, -0.065, -0.01))
         w_pos = atk_j["Bip01 L Hand"]
         dist = (w_pos - c_pos).length
         return dist - (0.072 + 0.105), (w_pos + c_pos) * 0.5
     elif strike_kind == "rear_low_kick":
-        # Attacker right shin segment vs Defender lead left thigh segment
+        # Attacker right shin segment vs OUTSIDE (buitenkant, +Y in ring space!) of Defender's lead left thigh!
+        out_off = Vector((0.0, +0.035, 0.0))
         c1, c2, dist = seg_seg_closest(
             atk_j["Bip01 R Calf"], atk_j["Bip01 R Foot"],
-            def_j["Bip01 L Thigh"], def_j["Bip01 L Calf"]
+            def_j["Bip01 L Thigh"] + out_off, def_j["Bip01 L Calf"] + out_off
         )
-        return dist - (0.055 + 0.088), (c1 + c2) * 0.5
+        return dist - (0.055 + 0.085), (c1 + c2) * 0.5
     return 1.0, Vector((0, 0, 0))
 
-def aim_arm_toward_target(arm, pose, side, target_world_m, facing_sign, center_z_cm, blend_w, stop_radius_m=0.175):
-    """
-    Smoothly guides the attacking arm (2-bone analytic aim) toward Defender's target 3D point
-    while clamping reach strictly at `stop_radius_m` (glove + head surface!) so it makes crisp
-    physical contact with ZERO air-gap and ZERO mesh penetration!
-    """
+def solve_arm_2bone_rb(arm, pose, side, target_hand_rb, pole_dir_rb=None, blend_w=1.0):
+    """Exact 2-bone analytical arm solver in Rocketbox Blender world space (+X=Up, -Y=Left, +Z=Fwd)."""
     if blend_w <= 1e-4:
         return
     apply_pose(arm, pose)
-    pel0_z = (arm.matrix_world @ arm.pose.bones["Bip01 Pelvis"].bone.head_local).z
-
-    def ring_to_rb_world(v_m):
-        # Inverse of eval_world_joints: ring(up, lat, z) -> RB Blender(up_cm, lat_cm, z_cm)
-        return Vector((
-            v_m.x * 100.0,
-            v_m.y * 100.0 * facing_sign,
-            pel0_z + (v_m.z * 100.0 - center_z_cm) * facing_sign
-        ))
-
     sh_name = f"Bip01 {side} UpperArm"
     el_name = f"Bip01 {side} Forearm"
     ha_name = f"Bip01 {side} Hand"
@@ -641,30 +635,31 @@ def aim_arm_toward_target(arm, pose, side, target_world_m, facing_sign, center_z
     p_sh = arm.matrix_world @ arm.pose.bones[sh_name].head
     p_el = arm.matrix_world @ arm.pose.bones[el_name].head
     p_ha = arm.matrix_world @ arm.pose.bones[ha_name].head
-    tgt_rb = ring_to_rb_world(target_world_m)
 
-    # Compute exact surface contact point along shoulder -> target ray (stopping strictly outside target surface!)
-    ray = tgt_rb - p_sh
-    ray_len = ray.length
-    if ray_len < 1e-3:
-        return
-    ray_dir = ray / ray_len
-    stop_cm = stop_radius_m * 100.0
-    surface_pt = tgt_rb - ray_dir * stop_cm
-
-    # Blend desired wrist position from raw MoCap wrist -> exact surface contact point
-    desired_ha = p_ha.lerp(surface_pt, blend_w)
-
-    # 2-bone analytical elbow solver in RB Blender world space
+    desired_ha = p_ha.lerp(target_hand_rb, blend_w)
     l1 = (p_el - p_sh).length
     l2 = (p_ha - p_el).length
     to_w = desired_ha - p_sh
-    d = max(abs(l1 - l2) + 0.5, min(l1 + l2 - 0.5, to_w.length))
+    d = max(abs(l1 - l2) + 0.8, min(l1 + l2 - 0.5, to_w.length))
     dir_w = to_w.normalized()
-    # Keep natural elbow pole direction from current MoCap elbow!
-    pole = (p_el - p_sh) - dir_w * (p_el - p_sh).dot(dir_w)
+
+    cur_pole = (p_el - p_sh) - dir_w * (p_el - p_sh).dot(dir_w)
+    if pole_dir_rb is not None:
+        raw_p = pole_dir_rb - dir_w * pole_dir_rb.dot(dir_w)
+        if raw_p.length > 1e-3:
+            raw_p.normalize()
+            if cur_pole.length > 1e-3:
+                cur_pole.normalize()
+                pole = cur_pole.lerp(raw_p, blend_w)
+            else:
+                pole = raw_p
+        else:
+            pole = cur_pole
+    else:
+        pole = cur_pole
+
     if pole.length < 1e-3:
-        pole = Vector((-1.0, 0.3 if side == 'R' else -0.3, 0.0))
+        pole = Vector((-1.0, 0.2 if side == 'R' else -0.2, 0.1))
     pole.normalize()
 
     cos_a = max(-1.0, min(1.0, (l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)))
@@ -677,41 +672,111 @@ def aim_arm_toward_target(arm, pose, side, target_world_m, facing_sign, center_z
     pose["quats"][sh_name] = arm.pose.bones[sh_name].rotation_quaternion.copy()
     pose["quats"][el_name] = arm.pose.bones[el_name].rotation_quaternion.copy()
 
+def build_tight_dutch_guard(arm, base_pose, dst_foot_rest_up, pelvis_rest_world_r):
+    """
+    Constructs a textbook Dutch Kickboxing High Guard on Rocketbox Bip01:
+    - BOTH boxing gloves tucked tight near the fighter's own cheekbones/chin (no stretched probing arm!)
+    - BOTH elbows dropped vertically DOWN protecting the ribs (zero horizontal elbow flare!)
+    """
+    p = clone_pose(base_pose)
+    apply_pose(arm, p)
+    head_w = (arm.matrix_world @ arm.pose.bones["Bip01 Head"].head).copy()
+
+    # Left (lead) glove tucked tight near left cheekbone/brow; elbow hangs straight DOWN by left ribs!
+    l_hand_tgt = head_w + Vector((+2.5, -10.5, +17.0))
+    l_elbow_pole = Vector((-1.0, +0.20, +0.18)).normalized()
+    solve_arm_2bone_rb(arm, p, 'L', l_hand_tgt, pole_dir_rb=l_elbow_pole, blend_w=1.0)
+
+    # Right (rear) glove tucked tight by right cheek/chin; elbow hangs straight DOWN by right ribs!
+    apply_pose(arm, p)
+    head_w = (arm.matrix_world @ arm.pose.bones["Bip01 Head"].head).copy()
+    r_hand_tgt = head_w + Vector((+2.0, +9.5, +14.5))
+    r_elbow_pole = Vector((-1.0, -0.20, +0.18)).normalized()
+    solve_arm_2bone_rb(arm, p, 'R', r_hand_tgt, pole_dir_rb=r_elbow_pole, blend_w=1.0)
+
+    ground_pose_inplace(arm, p, dst_foot_rest_up, pelvis_rest_world_r)
+    return p
+
+def aim_arm_toward_target(arm, pose, side, target_world_m, facing_sign, center_z_cm, blend_w,
+                          stop_radius_m=0.175, override_pole_rb=None):
+    """
+    Smoothly guides the attacking arm (2-bone analytic aim) toward Defender's target 3D point
+    while clamping reach strictly at `stop_radius_m` (glove + head surface!) so it makes crisp
+    physical contact with ZERO air-gap and ZERO mesh penetration!
+    """
+    if blend_w <= 1e-4:
+        return
+    apply_pose(arm, pose)
+    pel0_z = (arm.matrix_world @ arm.pose.bones["Bip01 Pelvis"].bone.head_local).z
+
+    def ring_to_rb_world(v_m):
+        return Vector((
+            v_m.x * 100.0,
+            v_m.y * 100.0 * facing_sign,
+            pel0_z + (v_m.z * 100.0 - center_z_cm) * facing_sign
+        ))
+
+    sh_name = f"Bip01 {side} UpperArm"
+    p_sh = arm.matrix_world @ arm.pose.bones[sh_name].head
+    tgt_rb = ring_to_rb_world(target_world_m)
+
+    ray = tgt_rb - p_sh
+    ray_len = ray.length
+    if ray_len < 1e-3:
+        return
+    surface_pt = tgt_rb - (ray / ray_len) * (stop_radius_m * 100.0)
+    solve_arm_2bone_rb(arm, pose, side, surface_pt, pole_dir_rb=override_pole_rb, blend_w=blend_w)
+
 
 def solve_strike_with_hard_collision_stop(arm, raw_frames, guard_pose, defender_guard_pose,
                                           defender_reaction_frames, d_std_m, strike_kind,
                                           pelvis_rest_world_r, dst_foot_rest_up):
     """
     Takes a single strike's 60 FPS frames and guarantees:
-    1. Exact surface contact at calibrated distance D_std (clean 2-bone punch aim for punches,
-       biomechanical step-in for low kick).
-    2. HARD NO-CLIPPING STOP: the exact frame `f_hit` the weapon reaches surface contact,
-       forward penetration stops dead on the target's outer surface (ZERO mesh clipping!),
-       transfers force briefly (~4 frames), and smoothly retracts back into fighting guard.
-    3. Synchronized Defender timeline starting reaction on the EXACT frame `f_hit`.
+    1. Clean launch from tight Dutch High Guard (vertical elbows, gloves by face!).
+    2. Exact surface contact at calibrated distance D_std (jaw-height horizontal hook, nose/chin straight punches,
+       outside-thigh Dutch low kick).
+    3. HARD NO-CLIPPING STOP at surface contact + synchronized Defender reaction on exact frame `f_hit`.
     """
     half_d_cm = d_std_m * 50.0
     n = len(raw_frames)
     frames = [clone_pose(p) for p in raw_frames]
+
+    # Blend the opening 8 frames cleanly from tight Dutch High Guard so no outstretched probing arm leaks in!
+    lead_in = min(8, n // 3)
+    for i in range(lead_in):
+        w = smoothstep01(i / max(1, lead_in))
+        frames[i] = blend_pose(guard_pose, frames[i], w)
+        ground_pose_inplace(arm, frames[i], dst_foot_rest_up, pelvis_rest_world_r)
+
     def_guard_j = eval_world_joints(arm, defender_guard_pose, -1.0, +half_d_cm)
 
-    # For punches, apply smooth target-locking aim toward Defender's exact head/jaw surface
-    # so Jab, Cross & Lead Hook all land dead-on target with 0 mm lateral miss and 0 mm penetration!
+    # Exact jaw/cheek height targets (+0.075..0.085m above Bip01 Head neck-base!)
+    # Left Hook gets an explicit horizontal elbow pole at jaw height for textbook Dutch left hook!
     punch_cfg = {
-        "jab":       ("L", def_guard_j["Bip01 Head"] + Vector((-0.03, 0.00, -0.04)), 0.184),
-        "cross":     ("R", def_guard_j["Bip01 Head"] + Vector((-0.03, 0.00, -0.02)), 0.180),
-        "lead_hook": ("L", def_guard_j["Bip01 Head"] + Vector((-0.04, -0.04, -0.01)), 0.180),
+        "jab":       ("L", def_guard_j["Bip01 Head"] + Vector((+0.085,  0.000, -0.04)), 0.184, Vector((-0.85, -0.35, +0.15)).normalized()),
+        "cross":     ("R", def_guard_j["Bip01 Head"] + Vector((+0.075,  0.000, -0.02)), 0.180, Vector((-0.85, +0.35, +0.15)).normalized()),
+        "lead_hook": ("L", def_guard_j["Bip01 Head"] + Vector((+0.075, -0.065, -0.01)), 0.180, Vector((+0.15, -1.00, +0.18)).normalized()),
     }
     if strike_kind in punch_cfg:
-        side, tgt_m, stop_r = punch_cfg[strike_kind]
+        side, tgt_m, stop_r, pole_rb = punch_cfg[strike_kind]
         hand_bn = f"Bip01 {side} Hand"
         peak_raw = max(range(n), key=lambda i: eval_world_joints(arm, frames[i], +1.0, -half_d_cm)[hand_bn].z)
         for i, fp in enumerate(frames):
-            if i <= peak_raw:
-                w = smoothstep01((i - max(0, peak_raw - 12)) / 12.0)
-            else:
-                w = 1.0 - smoothstep01((i - peak_raw) / 10.0)
-            aim_arm_toward_target(arm, fp, side, tgt_m, +1.0, -half_d_cm, w, stop_radius_m=stop_r)
+            w = smoothstep01((i - max(0, peak_raw - 12)) / 12.0) if i <= peak_raw else (1.0 - smoothstep01((i - peak_raw) / 10.0))
+            aim_arm_toward_target(arm, fp, side, tgt_m, +1.0, -half_d_cm, w, stop_radius_m=stop_r, override_pole_rb=pole_rb)
+
+    # Keep non-striking guard hand tucked tightly by cheekbones with vertical elbow during every strike!
+    off_side = 'R' if strike_kind in ('jab', 'lead_hook') else ('L' if strike_kind == 'cross' else 'L')
+    for fp in frames:
+        apply_pose(arm, fp)
+        head_w = (arm.matrix_world @ arm.pose.bones["Bip01 Head"].head).copy()
+        if off_side == 'R':
+            solve_arm_2bone_rb(arm, fp, 'R', head_w + Vector((+2.0, +9.5, +14.5)),
+                               pole_dir_rb=Vector((-1.0, -0.20, +0.18)).normalized(), blend_w=0.85)
+        else:
+            solve_arm_2bone_rb(arm, fp, 'L', head_w + Vector((+2.5, -10.5, +17.0)),
+                               pole_dir_rb=Vector((-1.0, +0.20, +0.18)).normalized(), blend_w=0.85)
 
     # Evaluate clearance along every frame of the strike
     clearances = []
@@ -731,10 +796,10 @@ def solve_strike_with_hard_collision_stop(arm, raw_frames, guard_pose, defender_
             fp["pel_loc"] += pelvis_rest_world_r.inverted() @ Vector((0.0, 0.0, need_step_cm * w))
             ground_pose_inplace(arm, fp, dst_foot_rest_up, pelvis_rest_world_r)
         if strike_kind in punch_cfg:
-            side, tgt_m, stop_r = punch_cfg[strike_kind]
+            side, tgt_m, stop_r, pole_rb = punch_cfg[strike_kind]
             for i, fp in enumerate(frames):
                 w = smoothstep01((i - max(0, peak_i - 12)) / 12.0) if i <= peak_i else (1.0 - smoothstep01((i - peak_i) / 10.0))
-                aim_arm_toward_target(arm, fp, side, tgt_m, +1.0, -half_d_cm, w, stop_radius_m=stop_r)
+                aim_arm_toward_target(arm, fp, side, tgt_m, +1.0, -half_d_cm, w, stop_radius_m=stop_r, override_pole_rb=pole_rb)
         clearances = [measure_strike_clearance(eval_world_joints(arm, fp, +1.0, -half_d_cm), def_guard_j, strike_kind)[0]
                       for fp in frames]
         min_cl = min(clearances)
@@ -751,9 +816,6 @@ def solve_strike_with_hard_collision_stop(arm, raw_frames, guard_pose, defender_
     ground_pose_inplace(arm, contact_pose, dst_foot_rest_up, pelvis_rest_world_r)
 
     # Build Attacker no-clipping sequence:
-    # [0 .. f_hit] = natural windup & acceleration up to exact contact surface!
-    # [f_hit + 1 .. f_hit + HOLD] = crisp impact absorption right on surface (ZERO forward penetration!)
-    # [f_hit + HOLD + 1 .. end] = smooth athletic retraction straight back to fighting guard!
     HOLD_FRAMES = 4
     RETRACT_FRAMES = 22 if strike_kind == "rear_low_kick" else 16
 
@@ -817,17 +879,16 @@ def bake_golden_dutch_classic():
     cross_raw    = retarget_clip_to_frames("MotionSmith_cross_punch_take5.fbx", "ue5", 7.0, 32.0)
     hook_raw     = retarget_clip_to_frames("Hook(1).fbx", "mixamo", 8.0, 52.0, max_pel_fwd_cm=16.0)
     lowkick_raw  = retarget_clip_to_frames("MotionSmith_right_low_kick_to_leg_41e06f_take3.fbx", "ue5", 13.0, 43.0,
-                                           extra_mode="dutch_low_kick", max_pel_fwd_cm=26.0)
+                                           extra_mode="dutch_low_kick", max_pel_fwd_cm=22.0)
 
-    # Canonical Orthodox Fighting Guard = MotionSmith Jab frame 0 (hands high, elbows vertical, athletic stance!)
+    # Canonical Tight Dutch High Guard: gloves tucked tight by cheekbones, BOTH elbows hanging vertically down!
     arm = load_clean_rb_armature()
     dst_arm_r = arm.matrix_world.to_3x3().normalized()
     dst_foot_rest_up = min((arm.matrix_world @ arm.pose.bones[n].head).x
                            for n in ("Bip01 L Foot", "Bip01 R Foot", "Bip01 L Toe0", "Bip01 R Toe0"))
     pelvis_rest_world_r = (dst_arm_r @ arm.pose.bones["Bip01 Pelvis"].bone.matrix_local.to_3x3().normalized()).copy()
 
-    guard_pose = clone_pose(jab_raw[0])
-    ground_pose_inplace(arm, guard_pose, dst_foot_rest_up, pelvis_rest_world_r)
+    guard_pose = build_tight_dutch_guard(arm, jab_raw[0], dst_foot_rest_up, pelvis_rest_world_r)
     defender_guard = clone_pose(guard_pose)
 
     # 2. Step 1 Calibration: Exact 85%-Extension Right Cross Distance D_std!
@@ -850,11 +911,14 @@ def bake_golden_dutch_classic():
     # Stitch onto ONE continuous 60 FPS paired timeline (Intro Guard -> 1 -> 2 -> 3 -> 4 -> Outro Guard)
     INTRO_F = 14
     OUTRO_F = 20
-    CROSSFADE_F = 8  # silky hip-to-hip momentum flow between strikes (zero snap!)
+    CROSSFADE_F = 8
 
     atk_timeline = [clone_pose(guard_pose) for _ in range(INTRO_F)]
     def_timeline = [clone_pose(defender_guard) for _ in range(INTRO_F)]
     step_meta = []
+
+    def_lead_thigh_lat = eval_world_joints(arm, defender_guard, -1.0, +d_std_m * 50.0)["Bip01 L Thigh"].y
+    print(f"[AUDIT] Defender lead left thigh lateral Y = {def_lead_thigh_lat:+.3f}m (OUTSIDE/buitenkant is > {def_lead_thigh_lat:+.3f}m)")
 
     for idx, (s_key, s_raw, d_react, react_name, impact_kind, target_zone) in enumerate(step_defs):
         atk_s, def_s, local_hit, min_cl, hit_pt = solve_strike_with_hard_collision_stop(

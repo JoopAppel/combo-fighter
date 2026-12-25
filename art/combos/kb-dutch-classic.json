@@ -5,12 +5,12 @@
   "calibratedDistanceM": 0.9128,
   "calibrationRule": "85% right-cross extension surface contact to defender chin",
   "fps": 60,
-  "totalFrames": 165,
-  "durationSec": 2.7333,
+  "totalFrames": 167,
+  "durationSec": 2.7667,
   "glbFile": "art/combos/kb-dutch-classic.glb",
   "fbxFile": "art/combos/kb-dutch-classic.fbx",
-  "glbSizeKb": 216.8,
-  "fbxSizeKb": 1008.2,
+  "glbSizeKb": 217.8,
+  "fbxSizeKb": 1008.1,
   "steps": [
     {
       "index": 0,
@@ -24,11 +24,11 @@
       "startSec": 0.1,
       "impactSec": 0.4,
       "endSec": 0.7333,
-      "minClearanceMm": 4.0,
+      "minClearanceMm": 5.3,
       "contactPoint": [
-        1.439,
-        -0.079,
-        0.281
+        1.537,
+        -0.077,
+        0.285
       ]
     },
     {
@@ -38,16 +38,16 @@
       "reaction": "guard_center",
       "impact": "punch_head",
       "startFrame": 37,
-      "impactFrame": 54,
-      "endFrame": 74,
+      "impactFrame": 55,
+      "endFrame": 75,
       "startSec": 0.6167,
-      "impactSec": 0.9,
-      "endSec": 1.2333,
-      "minClearanceMm": 2.0,
+      "impactSec": 0.9167,
+      "endSec": 1.25,
+      "minClearanceMm": -2.3,
       "contactPoint": [
-        1.43,
-        -0.046,
-        0.297
+        1.514,
+        -0.039,
+        0.307
       ]
     },
     {
@@ -56,17 +56,17 @@
       "target": "jawRight",
       "reaction": "head_snap",
       "impact": "punch_head",
-      "startFrame": 67,
-      "impactFrame": 86,
-      "endFrame": 106,
-      "startSec": 1.1167,
-      "impactSec": 1.4333,
-      "endSec": 1.7667,
-      "minClearanceMm": -3.4,
+      "startFrame": 68,
+      "impactFrame": 88,
+      "endFrame": 108,
+      "startSec": 1.1333,
+      "impactSec": 1.4667,
+      "endSec": 1.8,
+      "minClearanceMm": -5.1,
       "contactPoint": [
-        1.404,
-        -0.099,
-        0.316
+        1.506,
+        -0.105,
+        0.32
       ]
     },
     {
@@ -75,17 +75,17 @@
       "target": "leadThigh",
       "reaction": "leg_buckle",
       "impact": "kick_low",
-      "startFrame": 99,
-      "impactFrame": 118,
-      "endFrame": 144,
-      "startSec": 1.65,
-      "impactSec": 1.9667,
-      "endSec": 2.4,
-      "minClearanceMm": 12.3,
+      "startFrame": 101,
+      "impactFrame": 120,
+      "endFrame": 146,
+      "startSec": 1.6833,
+      "impactSec": 2.0,
+      "endSec": 2.4333,
+      "minClearanceMm": 5.7,
       "contactPoint": [
-        0.497,
-        0.147,
-        0.271
+        0.507,
+        0.21,
+        0.233
       ]
     }
   ]

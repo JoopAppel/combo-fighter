@@ -990,27 +990,6 @@ export class SkinnedAvatarInstance {
 
       calfBone.add(ankRoot);
     }
-
-    // --- 4. Woven Pra Jiad Traditional Thai Bicep Armbands on L/R UpperArm ---
-    const cordRedMat = new THREE.MeshStandardMaterial({ color: 0xb81d24, roughness: 0.65, metalness: 0.1 });
-    this.armBandMats.push(armGoldMat, cordRedMat);
-    for (const armBone of [upL, upR]) {
-      if (!armBone) continue;
-      const bandRoot = new THREE.Group();
-      bandRoot.scale.setScalar(100);
-      const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.062 * armFit, 0.0075, 10, 24), armGoldMat);
-      ring1.rotation.y = Math.PI / 2;
-      ring1.position.set(isFem ? 0.112 : 0.125, 0, 0);
-      bandRoot.add(ring1);
-
-      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.063 * armFit, 0.006, 10, 24), cordRedMat);
-      ring2.rotation.y = Math.PI / 2;
-      ring2.position.set(isFem ? 0.122 : 0.136, 0, 0);
-      bandRoot.add(ring2);
-
-      this.armBandMeshes.push(ring1, ring2);
-      armBone.add(bandRoot);
-    }
   }
 
   setShortsColor(hex) {
