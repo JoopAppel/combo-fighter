@@ -1,319 +1,388 @@
 {
   "clips": [
     {
+      "id": "rear_low_kick",
+      "file": "art/animations/rear_low_kick.glb",
+      "source": "MotionSmith_right_low_kick_to_leg_41e06f_take3.fbx",
+      "rig": "ue5",
+      "gender": "any",
+      "category": "strike",
+      "strike": "rear_low_kick",
+      "reaction": null,
+      "duration": 1.067,
+      "peakU": 0.48,
+      "fps": 60,
+      "frames": 65,
+      "sizeKb": 93.3
+    },
+    {
+      "id": "slip_left",
+      "file": "art/animations/slip_left.glb",
+      "source": "MotionSmith_bob_and_weave_take3.fbx",
+      "rig": "ue5",
+      "gender": "any",
+      "category": "evade",
+      "strike": "slip_left",
+      "reaction": null,
+      "duration": 1.517,
+      "peakU": 0.352,
+      "fps": 60,
+      "frames": 92,
+      "sizeKb": 100.6
+    },
+    {
       "id": "jab",
       "file": "art/animations/jab.glb",
       "source": "Lead Jab.fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "strike",
       "strike": "jab",
       "reaction": null,
       "duration": 1.5,
-      "fps": 30,
-      "frames": 46,
-      "sizeKb": 150.2
+      "peakU": 0.222,
+      "fps": 60,
+      "frames": 91,
+      "sizeKb": 108.6
     },
     {
       "id": "body_jab",
       "file": "art/animations/body_jab.glb",
       "source": "Boxing.fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "strike",
       "strike": "body_jab",
       "reaction": null,
-      "duration": 1.733,
-      "fps": 30,
-      "frames": 53,
-      "sizeKb": 152.8
+      "duration": 1.55,
+      "peakU": 0.226,
+      "fps": 60,
+      "frames": 94,
+      "sizeKb": 109.7
     },
     {
       "id": "cross",
       "file": "art/animations/cross.glb",
       "source": "Boxing(8).fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "strike",
       "strike": "cross",
       "reaction": null,
-      "duration": 2.133,
-      "fps": 30,
-      "frames": 65,
-      "sizeKb": 157.1
+      "duration": 1.867,
+      "peakU": 0.286,
+      "fps": 60,
+      "frames": 113,
+      "sizeKb": 116.6
     },
     {
       "id": "overhand_right",
       "file": "art/animations/overhand_right.glb",
       "source": "Boxing(2).fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "strike",
       "strike": "overhand_right",
       "reaction": null,
-      "duration": 2.0,
-      "fps": 30,
-      "frames": 61,
-      "sizeKb": 155.6
+      "duration": 1.767,
+      "peakU": 0.236,
+      "fps": 60,
+      "frames": 107,
+      "sizeKb": 114.5
     },
     {
       "id": "lead_hook",
       "file": "art/animations/lead_hook.glb",
       "source": "Hook(1).fbx",
+      "rig": "mixamo",
       "gender": "male",
       "category": "strike",
       "strike": "lead_hook",
       "reaction": null,
-      "duration": 2.0,
-      "fps": 30,
-      "frames": 61,
-      "sizeKb": 155.6
+      "duration": 1.767,
+      "peakU": 0.217,
+      "fps": 60,
+      "frames": 107,
+      "sizeKb": 114.5
     },
     {
       "id": "lead_hook_w",
       "file": "art/animations/lead_hook_w.glb",
       "source": "Hook(2).fbx",
+      "rig": "mixamo",
       "gender": "female",
       "category": "strike",
       "strike": "lead_hook",
       "reaction": null,
-      "duration": 2.267,
-      "fps": 30,
-      "frames": 69,
-      "sizeKb": 159.0
+      "duration": 1.933,
+      "peakU": 0.267,
+      "fps": 60,
+      "frames": 117,
+      "sizeKb": 118.4
     },
     {
       "id": "liver_hook",
       "file": "art/animations/liver_hook.glb",
       "source": "Hook.fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "strike",
       "strike": "liver_hook",
       "reaction": null,
-      "duration": 2.933,
-      "fps": 30,
-      "frames": 89,
-      "sizeKb": 165.8
+      "duration": 2.467,
+      "peakU": 0.345,
+      "fps": 60,
+      "frames": 149,
+      "sizeKb": 129.6
     },
     {
       "id": "rear_body_hook",
       "file": "art/animations/rear_body_hook.glb",
       "source": "Boxing(6).fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "strike",
       "strike": "rear_body_hook",
       "reaction": null,
-      "duration": 2.167,
-      "fps": 30,
-      "frames": 66,
-      "sizeKb": 157.5
+      "duration": 1.733,
+      "peakU": 0.26,
+      "fps": 60,
+      "frames": 105,
+      "sizeKb": 113.7
     },
     {
       "id": "rear_uppercut",
       "file": "art/animations/rear_uppercut.glb",
       "source": "Boxing(7).fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "strike",
       "strike": "rear_uppercut",
       "reaction": null,
-      "duration": 2.2,
-      "fps": 30,
-      "frames": 67,
-      "sizeKb": 157.8
+      "duration": 1.85,
+      "peakU": 0.27,
+      "fps": 60,
+      "frames": 112,
+      "sizeKb": 116.2
     },
     {
       "id": "rear_knee",
       "file": "art/animations/rear_knee.glb",
       "source": "Illegal Knee.fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "strike",
       "strike": "rear_knee",
       "reaction": null,
-      "duration": 2.267,
-      "fps": 30,
-      "frames": 69,
-      "sizeKb": 158.6
-    },
-    {
-      "id": "slip_left",
-      "file": "art/animations/slip_left.glb",
-      "source": "Short Left Side Step.fbx",
-      "gender": "any",
-      "category": "evade",
-      "strike": "slip_left",
-      "reaction": null,
-      "duration": 0.8,
-      "fps": 30,
-      "frames": 25,
-      "sizeKb": 142.7
+      "duration": 1.933,
+      "peakU": 0.181,
+      "fps": 60,
+      "frames": 117,
+      "sizeKb": 118.1
     },
     {
       "id": "pull_back",
       "file": "art/animations/pull_back.glb",
       "source": "Step Backward.fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "evade",
       "strike": "pull_back",
       "reaction": null,
-      "duration": 0.833,
-      "fps": 30,
-      "frames": 26,
-      "sizeKb": 142.7
+      "duration": 0.817,
+      "peakU": 0.51,
+      "fps": 60,
+      "frames": 50,
+      "sizeKb": 93.1
     },
     {
       "id": "hit_head",
       "file": "art/animations/hit_head.glb",
       "source": "Head Hit.fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "reaction",
       "strike": null,
       "reaction": "head_snap",
-      "duration": 1.433,
-      "fps": 30,
-      "frames": 44,
-      "sizeKb": 148.9
+      "duration": 1.383,
+      "peakU": 0.47,
+      "fps": 60,
+      "frames": 84,
+      "sizeKb": 104.9
     },
     {
       "id": "hit_body",
       "file": "art/animations/hit_body.glb",
       "source": "Hit To Body.fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "reaction",
       "strike": null,
       "reaction": "body_crunch",
       "duration": 1.2,
-      "fps": 30,
-      "frames": 37,
-      "sizeKb": 147.0
+      "peakU": 0.167,
+      "fps": 60,
+      "frames": 73,
+      "sizeKb": 102.1
     },
     {
       "id": "block_high",
       "file": "art/animations/block_high.glb",
       "source": "Left Block.fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "reaction",
       "strike": null,
       "reaction": "guard_high",
       "duration": 1.5,
-      "fps": 30,
-      "frames": 46,
-      "sizeKb": 150.2
+      "peakU": 0.15,
+      "fps": 60,
+      "frames": 91,
+      "sizeKb": 108.7
     },
     {
       "id": "block_body",
       "file": "art/animations/block_body.glb",
       "source": "Body Block.fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "reaction",
       "strike": null,
       "reaction": "guard_low",
-      "duration": 3.433,
+      "duration": 3.4,
+      "peakU": 0.294,
       "fps": 30,
-      "frames": 104,
-      "sizeKb": 171.2
+      "frames": 103,
+      "sizeKb": 113.0
     },
     {
       "id": "entry",
       "file": "art/animations/entry.glb",
       "source": "Entry.fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "intro",
       "strike": null,
       "reaction": null,
       "duration": 3.333,
+      "peakU": 0.5,
       "fps": 30,
       "frames": 101,
-      "sizeKb": 170.1
+      "sizeKb": 112.3
     },
     {
       "id": "warming_up",
       "file": "art/animations/warming_up.glb",
       "source": "Warming Up.fbx",
+      "rig": "mixamo",
       "gender": "any",
       "category": "bored",
       "strike": null,
       "reaction": null,
       "duration": 4.333,
+      "peakU": 0.5,
       "fps": 30,
       "frames": 131,
-      "sizeKb": 180.9
+      "sizeKb": 123.1
     },
     {
       "id": "idle_bored_m",
       "file": "art/animations/idle_bored_m.glb",
       "source": "Idle.fbx",
+      "rig": "mixamo",
       "gender": "male",
       "category": "bored",
       "strike": null,
       "reaction": null,
       "duration": 2.2,
+      "peakU": 0.5,
       "fps": 30,
       "frames": 67,
-      "sizeKb": 157.8
+      "sizeKb": 99.9
     },
     {
       "id": "idle_bored_w",
       "file": "art/animations/idle_bored_w.glb",
       "source": "Idle(1).fbx",
+      "rig": "mixamo",
       "gender": "female",
       "category": "bored",
       "strike": null,
       "reaction": null,
       "duration": 3.633,
+      "peakU": 0.505,
       "fps": 30,
       "frames": 110,
-      "sizeKb": 172.0
+      "sizeKb": 114.2
     },
     {
       "id": "taunt_m",
       "file": "art/animations/taunt_m.glb",
       "source": "Taunt.fbx",
+      "rig": "mixamo",
       "gender": "male",
       "category": "taunt",
       "strike": null,
       "reaction": null,
       "duration": 1.633,
+      "peakU": 0.51,
       "fps": 30,
       "frames": 50,
-      "sizeKb": 151.0
+      "sizeKb": 93.1
     },
     {
       "id": "taunt_w",
       "file": "art/animations/taunt_w.glb",
       "source": "Taunt(1).fbx",
+      "rig": "mixamo",
       "gender": "female",
       "category": "taunt",
       "strike": null,
       "reaction": null,
       "duration": 2.833,
+      "peakU": 0.506,
       "fps": 30,
       "frames": 86,
-      "sizeKb": 165.1
+      "sizeKb": 107.3
     },
     {
       "id": "dance_m",
       "file": "art/animations/dance_m.glb",
       "source": "Dancing.fbx",
+      "rig": "mixamo",
       "gender": "male",
       "category": "dance",
       "strike": null,
       "reaction": null,
       "duration": 6.0,
+      "peakU": 0.5,
       "fps": 30,
       "frames": 181,
-      "sizeKb": 198.8
+      "sizeKb": 141.0
     },
     {
       "id": "dance_w",
       "file": "art/animations/dance_w.glb",
       "source": "Booty Hip Hop Dance.fbx",
+      "rig": "mixamo",
       "gender": "female",
       "category": "dance",
       "strike": null,
       "reaction": null,
       "duration": 4.9,
+      "peakU": 0.503,
       "fps": 30,
       "frames": 148,
-      "sizeKb": 187.3
+      "sizeKb": 129.6
     }
   ],
   "byStrike": {
+    "rear_low_kick": {
+      "any": "rear_low_kick"
+    },
+    "slip_left": {
+      "any": "slip_left"
+    },
     "jab": {
       "any": "jab"
     },
@@ -342,9 +411,6 @@
     "rear_knee": {
       "any": "rear_knee"
     },
-    "slip_left": {
-      "any": "slip_left"
-    },
     "pull_back": {
       "any": "pull_back"
     }
@@ -365,6 +431,7 @@
   },
   "byCategory": {
     "strike": [
+      "rear_low_kick",
       "jab",
       "body_jab",
       "cross",

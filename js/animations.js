@@ -676,6 +676,10 @@ function easeInOutQuad(x) {
   const c = Math.min(1, Math.max(0, x));
   return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
 }
+function easeInOutCubic(x) {
+  const c = Math.min(1, Math.max(0, x));
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
 
 export function computeIdlePose(timeSec, phaseOffset = 0) {
   const b = Math.sin(timeSec * 4.4 + phaseOffset);
@@ -778,7 +782,7 @@ export function evaluateStepPoses(step, u, timeSec, opts) {
   const sampleForwardPose = (p) => {
     if (!useKineticChain) {
       if (p < 0.24) return blendPoses(idleA, windPose, easeInOutQuad(p / 0.24));
-      if (p < 0.48) return blendPoses(windPose, peakPose, easeOutCubic((p - 0.24) / 0.24));
+      if (p < 0.48) return blendPoses(windPose, peakPose, easeInOutCubic((p - 0.24) / 0.24));
       if (p < 0.62) return peakPose;
       return blendPoses(peakPose, idleA, easeInOutQuad((p - 0.62) / 0.38));
     }
@@ -820,7 +824,7 @@ export function evaluateStepPoses(step, u, timeSec, opts) {
     } else {
       const contactPose = sampleForwardPose(Math.min(retractStartU, 0.54));
       const retractT = Math.min(1, (u - retractStartU) / retractWindow);
-      attackerPose = blendPoses(contactPose, idleA, easeOutCubic(retractT));
+      attackerPose = blendPoses(contactPose, idleA, easeInOutQuad(retractT));
 
       const contactIK = computeStrikeIKWeight(Math.min(retractStartU, 0.54));
       const ikReleaseDur = hitGuard ? 0.07 : 0.12;

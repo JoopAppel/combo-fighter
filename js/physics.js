@@ -218,15 +218,27 @@ export function solveGroundContact(fighter, allowAirborne = false, dt = 0.016) {
     }
 
     // Just landed after being airborne (e.g. kicking leg returning to mat or post-lowkick buckle):
-    // Re-plant squarely back onto canonical fighting-stance homeBallWorld so the fighter never stays crooked!
+    // Touch down smoothly at actual landing XZ (NO abrupt 1-frame teleport!) and gently settle back to home stance!
     if (st.wasAirborne) {
-      st.ballWorld.copy(st.homeBallWorld);
-      st.heelWorld.copy(st.homeHeelWorld);
+      st.ballWorld.set(fk.ballPos.x, floorY, fk.ballPos.z);
+      st.heelWorld.set(fk.heelPos.x, floorY, fk.heelPos.z);
       st.yaw = fk.fkYaw;
-      st.pitchRad = isLead ? 0.07 : 0.12;
+      st.pitchRad = isLead ? 0.06 : 0.10;
       st.heelGrounded = false;
       st.ballGrounded = true;
       st.wasAirborne = false;
+      st.settlingHome = true;
+    }
+
+    if (st.settlingHome) {
+      const distHome = st.ballWorld.distanceTo(st.homeBallWorld);
+      if (distHome > 0.012 && distHome < 0.75) {
+        st.ballWorld.lerp(st.homeBallWorld, Math.min(1, Math.max(0.08, dt * 8.5)));
+        st.ballWorld.y = floorY;
+      } else {
+        st.ballWorld.copy(st.homeBallWorld);
+        st.settlingHome = false;
+      }
     }
 
     // Measure hip distance to the pinned ball of foot to see if heel naturally lifts under reach

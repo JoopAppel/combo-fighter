@@ -50,7 +50,8 @@ function makeDefaultFootState() {
     pitchRad: 0,
     heelGrounded: true,
     ballGrounded: true,
-    wasAirborne: false
+    wasAirborne: false,
+    settlingHome: false
   };
 }
 

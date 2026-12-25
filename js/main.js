@@ -1419,13 +1419,17 @@ const _currWeaponPos = new THREE.Vector3();
 const _strikeVelDir = new THREE.Vector3(1, 0, 0);
 let _hasPrevWeaponPos = false;
 
+function smoothstep01(x) {
+  const c = Math.max(0, Math.min(1, x));
+  return c * c * (3 - 2 * c);
+}
+
 /**
- * Applies scrubbed Blender-retargeted Mixamo MoCap clip onto Orthodox attacker (and defender reactions)
- * when a clip exists in art/animations/manifest.json, seamlessly blending from/to procedural guard
- * and automatically falling back to procedural animation for kicks or Southpaw stance!
+ * Applies scrubbed 60 FPS Blender-retargeted Mixamo/MotionSmith MoCap clip onto Orthodox attacker
+ * (and defender reactions) with silky cubic ease-in/ease-out synchronized to the actual step end,
+ * eliminating any 1-frame snap and seamlessly falling back to procedural for remaining kicks/Southpaw!
  */
-function applyCombatMocapIfAvailable(step, u) {
-  // Attacker MoCap strike clip (Orthodox only; Southpaw & kicks without FBX fall back to procedural!)
+function applyCombatMocapIfAvailable(step, u, meta) {
   const atkClipId = attacker.config.stance === 'orthodox'
     ? resolveClipId({ strike: step.strike, gender: attacker.config.gender })
     : null;
@@ -1433,18 +1437,36 @@ function applyCombatMocapIfAvailable(step, u) {
   if (atkClipId && !atkClip) loadMocapClip(atkClipId);
 
   if (atkClip) {
-    // Smooth blend envelope: fade in [0..0.14], hold MoCap through peak, fade cleanly back to guard!
-    let blend = 1.0;
-    if (u < 0.14) blend = u / 0.14;
-    else if (u > 0.82) blend = Math.max(0, (1 - u) / 0.18);
+    const hitGuard = state.collisionZone === 'guard';
+    const retractWin = hitGuard ? 0.25 : (meta?.isKick ? 0.48 : 0.36);
+    const expectedEndU = meta?.isKick ? 0.92 : 0.82;
+    const effectiveEndU = (state.collisionU !== null && step.impact !== 'evade')
+      ? Math.min(1.0, state.collisionU + retractWin)
+      : expectedEndU;
 
-    // If guard hit occurred, immediately fade mocap out so guard snap-back is instant!
-    if (state.collisionU !== null && state.collisionZone === 'guard' && u > state.collisionU) {
-      blend *= Math.max(0, 1 - (u - state.collisionU) / 0.16);
+    // Continuous piecewise-linear clip progress [0..0.995] — ZERO jump when collisionU triggers!
+    let clipU;
+    if (state.collisionU !== null && step.impact !== 'evade' && u >= state.collisionU) {
+      const clipAtHit = Math.min(0.82, state.collisionU / expectedEndU);
+      const postFrac = Math.min(1, (u - state.collisionU) / Math.max(0.12, effectiveEndU - state.collisionU));
+      clipU = clipAtHit + postFrac * (0.995 - clipAtHit);
+    } else {
+      clipU = Math.min(0.995, u / expectedEndU);
     }
-    attacker.setScrubbedMocapClip(atkClip, u, blend * 0.92);
+
+    let blend = 1.0;
+    if (u < 0.13) {
+      blend = smoothstep01(u / 0.13);
+    }
+    // Smoothly dissolve back to fighting guard over the last 0.18 before the step actually ends!
+    const fadeStartU = Math.max(0.25, effectiveEndU - (hitGuard ? 0.20 : 0.18));
+    if (u > fadeStartU) {
+      blend *= 1.0 - smoothstep01((u - fadeStartU) / Math.max(0.08, effectiveEndU - fadeStartU));
+    }
+
+    attacker.setScrubbedMocapClip(atkClip, clipU, blend);
   } else {
-    attacker.stopMocapClip(0.10);
+    attacker.stopMocapClip(0.18);
   }
 
   // Defender MoCap hit/block reaction clip on Orthodox defender when real contact occurs
@@ -1458,13 +1480,12 @@ function applyCombatMocapIfAvailable(step, u) {
     const reactDur = 0.34;
     const tR = Math.min(1, (u - state.collisionU) / reactDur);
     let blend = 1.0;
-    if (tR < 0.15) blend = tR / 0.15;
-    else if (tR > 0.72) blend = Math.max(0, (1 - tR) / 0.28);
-    // Lighter blend for setup/distraction strikes
+    if (tR < 0.18) blend = smoothstep01(tR / 0.18);
+    else if (tR > 0.65) blend = 1.0 - smoothstep01((tR - 0.65) / 0.35);
     const isSetup = (step.impact === 'block') || (step.strike === 'jab' || step.strike === 'body_jab');
-    defender.setScrubbedMocapClip(defClip, tR * 0.72, blend * (isSetup ? 0.55 : 0.85));
+    defender.setScrubbedMocapClip(defClip, tR * 0.78, blend * (isSetup ? 0.55 : 0.90));
   } else {
-    defender.stopMocapClip(0.10);
+    defender.stopMocapClip(0.18);
   }
 }
 
@@ -1592,8 +1613,8 @@ function animate(now) {
       // 5. Swept-Sphere Physical IK Aiming + True Physical Contact Stop (or Ghost Pass-Through!)
       applyPhysicalStrikeAndDepenetration(step, meta, ikWeight);
 
-      // 5b. Hybrid Mixamo MoCap clip overlay when available (auto-falls back to procedural for kicks/southpaw!)
-      applyCombatMocapIfAvailable(step, u);
+      // 5b. Hybrid Mixamo/MotionSmith MoCap clip overlay when available (auto-falls back to procedural for remaining kicks/southpaw!)
+      applyCombatMocapIfAvailable(step, u, meta);
 
       // Track live 3D weapon velocity direction so Verlet Active Ragdoll impulses match exact strike angle!
       _currWeaponPos.copy(attacker.getWorldMarker(step.limb));
@@ -1724,7 +1745,7 @@ function animate(now) {
       solveGroundContact(attacker, meta.allowAirborne && u > 0.30 && u < 0.68, 0);
       solveGroundContact(defender, false, 0);
       applyPhysicalStrikeAndDepenetration(step, meta, ikWeight);
-      applyCombatMocapIfAvailable(step, u);
+      applyCombatMocapIfAvailable(step, u, meta);
       if (state.aimSpotsEnabled && step.impact !== 'evade') {
         defender.setActiveAimSpot(step.target, timeSec, 0);
       } else {

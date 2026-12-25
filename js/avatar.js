@@ -1354,15 +1354,22 @@ export class SkinnedAvatarInstance {
     this.mocapTargetBlend = this.mocapBlend;
   }
 
-  stopMocapClip(fadeOut = 0.25) {
+  stopMocapClip(fadeOut = 0.22) {
     if (this.mocapMode === 'scrub') {
-      this.mixer.stopAllAction();
-      this.activeAction = null;
-      this.activeClipId = null;
-      this.mocapMode = 'none';
-      this.mocapBlend = 0;
+      if (fadeOut <= 0.04 || this.mocapBlend <= 0.02 || !this._hasMocapSnapshot) {
+        this.mixer.stopAllAction();
+        this.activeAction = null;
+        this.activeClipId = null;
+        this.mocapMode = 'none';
+        this.mocapBlend = 0;
+        this.mocapTargetBlend = 0;
+        this._hasMocapSnapshot = false;
+        return;
+      }
+      // Smoothly dissolve from last evaluated MoCap pose back into guard (ZERO 1-frame snap!)
+      this.mocapMode = 'fadeout';
       this.mocapTargetBlend = 0;
-      this._hasMocapSnapshot = false;
+      this.mocapFadeSpeed = 1 / Math.max(0.08, fadeOut);
       return;
     }
     this.mocapTargetBlend = 0;
@@ -1378,9 +1385,11 @@ export class SkinnedAvatarInstance {
     }
 
     if (this.mocapBlend > 0.001 && this.activeAction) {
-      this.mixer.update(Math.max(1e-5, dt * this.mocapTimeScale));
-      this._captureMocapSnapshot();
-    } else if (this.mocapTargetBlend === 0 && this.activeAction) {
+      if (this.mocapMode === 'free') {
+        this.mixer.update(Math.max(1e-5, dt * this.mocapTimeScale));
+        this._captureMocapSnapshot();
+      }
+    } else if (this.mocapTargetBlend === 0 && (this.activeAction || this.mocapMode !== 'none')) {
       this.mixer.stopAllAction();
       this.activeAction = null;
       this.activeClipId = null;

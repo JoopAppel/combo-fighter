@@ -157,7 +157,7 @@ export function getCachedMocapClip(clipId) {
  */
 export function preloadEssentialClips() {
   return loadAnimationManifest().then((m) => {
-    const priority = ['entry', 'warming_up', 'idle_bored_m', 'idle_bored_w', 'taunt_m', 'taunt_w', 'dance_m', 'dance_w', 'jab', 'cross', 'lead_hook', 'lead_hook_w'];
+    const priority = ['entry', 'warming_up', 'idle_bored_m', 'idle_bored_w', 'taunt_m', 'taunt_w', 'dance_m', 'dance_w', 'jab', 'cross', 'lead_hook', 'lead_hook_w', 'rear_low_kick', 'slip_left'];
     const available = new Set((m.clips || []).map((c) => c.id));
     priority.filter((id) => available.has(id)).forEach((id) => {
       loadMocapClip(id);
