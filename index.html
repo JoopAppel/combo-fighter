@@ -33,7 +33,7 @@
         Oefen bekende kickboks- en bokscombinaties in 3D voor de spiegel of op de bokszak • Study classic striking combinations in 3D
       </p>
 
-      <button id="btn-splash-music" class="splash-mute-btn" type="button" title="Geluid uitzetten / Mute music" aria-label="Geluid uitzetten / Mute music">
+      <button id="btn-splash-music" class="splash-mute-btn muted hidden" type="button" title="Geluid aanzetten / Unmute music" aria-label="Geluid aanzetten / Unmute music">
         <svg class="speaker-svg" viewBox="0 0 28 28" width="26" height="26" fill="none" aria-hidden="true">
           <path d="M5 11H9.6L15.5 6.2V21.8L9.6 17H5C4.45 17 4 16.55 4 16V12C4 11.45 4.45 11 5 11Z" fill="currentColor" />
           <path class="speaker-waves" d="M19 10.2C20.2 11.3 20.9 12.6 20.9 14C20.9 15.4 20.2 16.7 19 17.8M21.8 7.5C23.8 9.2 24.9 11.5 24.9 14C24.9 16.5 23.8 18.8 21.8 20.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
@@ -92,6 +92,10 @@
           <input id="m-chk-aim-spots" type="checkbox" checked />
           <span id="lbl-m-aim-spots">Mikpunten</span>
         </label>
+        <label class="checkbox-toggle compact" for="m-chk-boring-mode">
+          <input id="m-chk-boring-mode" type="checkbox" checked />
+          <span id="lbl-m-boring-mode">Boring Mode</span>
+        </label>
       </div>
     </div>
 
@@ -112,6 +116,7 @@
       <div class="topbar-actions">
         <button id="btn-ghost-arms" class="chip-btn active-cyan" type="button">👻 <span id="lbl-ghost-arms">Armen transparant</span></button>
         <button id="btn-aim-spots" class="chip-btn active-yellow" type="button">🎯 <span id="lbl-aim-spots">Mikpunten AAN</span></button>
+        <button id="btn-boring-mode" class="chip-btn active" type="button">🕺 <span id="lbl-boring-mode">Boring Mode AAN</span></button>
         <button id="btn-mirror" class="chip-btn" type="button">🪞 <span id="lbl-mirror">Spiegel</span></button>
         <button id="btn-trails" class="chip-btn active" type="button">✨ <span id="lbl-trails">Trails Aan</span></button>
         <button id="btn-sfx" class="chip-btn active" type="button">🔊 <span id="lbl-sfx">Geluid Aan</span></button>
@@ -243,6 +248,14 @@
               <input id="chk-ghost-arms" type="checkbox" checked />
               <span class="ghost-dot" aria-hidden="true"></span>
               <span id="lbl-chk-ghost-arms">Armen verdediger 80% transparant (doorheen slaan)</span>
+            </label>
+          </div>
+
+          <div class="aim-toggle-row">
+            <label class="checkbox-toggle" for="chk-boring-mode">
+              <input id="chk-boring-mode" type="checkbox" checked />
+              <span class="boring-dot" aria-hidden="true"></span>
+              <span id="lbl-chk-boring-mode">Boring Mode (verveeld na 1 min, dansje na 2 min)</span>
             </label>
           </div>
 

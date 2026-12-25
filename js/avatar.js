@@ -90,6 +90,7 @@ export const AVATAR_CATALOG = [
     defaultGender: 'female',
     nativeHeightCm: 170,
     hasHairOpacity: true,
+    hiddenInUI: true,
     counterpart: 'kickboxer_m'
   },
   {
@@ -98,7 +99,8 @@ export const AVATAR_CATALOG = [
     en: 'Custom Builder (Anatomy v2)',
     defaultGender: 'male',
     nativeHeightCm: 180,
-    hasHairOpacity: false
+    hasHairOpacity: false,
+    hiddenInUI: true
   }
 ];
 
@@ -419,14 +421,36 @@ export class SkinnedAvatarInstance {
     this.mtAnkletMat = null;
     this.armsOpacity = 1.0;
 
+    // Mixamo -> Bip01 Three.js AnimationMixer state (for MoCap strikes, Intro & Boring Mode!)
+    this.mixer = new THREE.AnimationMixer(this.modelRoot);
+    this.activeAction = null;
+    this.activeClipId = null;
+    this.mocapMode = 'none'; // 'none' | 'free' | 'scrub'
+    this.mocapBlend = 0;
+    this.mocapTargetBlend = 0;
+    this.mocapFadeSpeed = 4.5;
+    this.mocapTimeScale = 1.0;
+    this.mocapDone = false;
+    this._restPelvisPos = new THREE.Vector3();
+    this._procQuatCache = {};
+    this._mocapQuatTmp = new THREE.Quaternion();
+    this._mocapPelvisTmp = new THREE.Vector3();
+
     this.setupMaterials(asset);
     this.indexBonesAndCaptureBindPose();
+    if (this.bones['Bip01 Pelvis']) {
+      this._restPelvisPos.copy(this.bones['Bip01 Pelvis'].position);
+    }
     this.curlFingersForGloves();
     this.mountBoxingGloves(gloveColorHex, asset.glovesAsset);
     if (this.meta.isMuayThai) {
       this.mountMuayThaiGear(shortsColorHex);
     }
     this.setArmsOpacity(armsOpacity);
+
+    this.mixer.addEventListener('finished', () => {
+      this.mocapDone = true;
+    });
   }
 
   /**
@@ -1196,13 +1220,35 @@ export class SkinnedAvatarInstance {
       anchorDz += (rigPt.z - avPt.z);
       anchorCount++;
     }
-    if (anchorCount > 0) {
+    if (anchorCount > 0 && this.mocapBlend < 0.99) {
       // Smoothly clamp tiny skeleton proportion difference so planted foot stays glued to the mat
-      const dx = THREE.MathUtils.clamp(anchorDx / anchorCount, -0.18, 0.18);
-      const dz = THREE.MathUtils.clamp(anchorDz / anchorCount, -0.18, 0.18);
+      const procW = 1 - this.mocapBlend;
+      const dx = THREE.MathUtils.clamp(anchorDx / anchorCount, -0.18, 0.18) * procW;
+      const dz = THREE.MathUtils.clamp(anchorDz / anchorCount, -0.18, 0.18) * procW;
       this.wrapper.position.x += dx;
       this.wrapper.position.z += dz;
       this.wrapper.updateMatrixWorld(true);
+    }
+
+    // 9. Hybrid MoCap Blend (Three.js AnimationMixer snapshot <-> Procedural Fighting Rig)
+    if (this.mocapBlend > 0.001 && this.activeAction && this._hasMocapSnapshot) {
+      const mW = THREE.MathUtils.clamp(this.mocapBlend, 0, 1);
+      // Scale back procedural pelvis offset as mocap takes over so fighter stays centered on mark
+      this.wrapper.position.multiplyScalar(1 - mW);
+
+      const pelBone = b['Bip01 Pelvis'];
+      for (const bn of SkinnedAvatarInstance.CORE_BONE_NAMES) {
+        const bone = b[bn];
+        const snapQ = this._mocapQuatSnapshot[bn];
+        if (!bone || !snapQ) continue;
+        bone.quaternion.slerp(snapQ, mW);
+      }
+      if (pelBone && this._mocapPelvisSnapshot) {
+        pelBone.position.copy(this._restPelvisPos).lerp(this._mocapPelvisSnapshot, mW);
+      }
+      this.wrapper.updateMatrixWorld(true);
+    } else if (b['Bip01 Pelvis']) {
+      b['Bip01 Pelvis'].position.copy(this._restPelvisPos);
     }
 
     // Exact Y = 0 Floor Grounding using each GLB's own measured bind-pose ankle & toe sole heights!
@@ -1217,12 +1263,150 @@ export class SkinnedAvatarInstance {
       const soleY = _vA.y - soleOffset;
       if (soleY < minFootY) minFootY = soleY;
     }
-    if (isFinite(minFootY) && minFootY < 0.25) {
+    if (isFinite(minFootY) && minFootY < 0.35) {
       this.wrapper.position.y += (0.002 - minFootY);
       this.wrapper.updateMatrixWorld(true);
     }
   }
+
+  _captureMocapSnapshot() {
+    if (!this._mocapQuatSnapshot) this._mocapQuatSnapshot = {};
+    for (const bn of SkinnedAvatarInstance.CORE_BONE_NAMES) {
+      const bone = this.bones[bn];
+      if (!bone) continue;
+      if (!this._mocapQuatSnapshot[bn]) this._mocapQuatSnapshot[bn] = new THREE.Quaternion();
+      this._mocapQuatSnapshot[bn].copy(bone.quaternion);
+    }
+    const pelBone = this.bones['Bip01 Pelvis'];
+    if (pelBone) {
+      if (!this._mocapPelvisSnapshot) this._mocapPelvisSnapshot = new THREE.Vector3();
+      this._mocapPelvisSnapshot.copy(pelBone.position);
+    }
+    this._hasMocapSnapshot = true;
+  }
+
+  /**
+   * Plays a real-time looping or one-shot MoCap AnimationClip (Intro Entry / Boring Mode Idle, Taunt, Dance).
+   */
+  playMocapClip(clip, { loop = true, timeScale = 1.0, fadeIn = 0.30, startTime = 0 } = {}) {
+    if (!clip) return;
+    const prevAction = this.activeAction;
+    const nextAction = this.mixer.clipAction(clip);
+    nextAction.enabled = true;
+    nextAction.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    nextAction.clampWhenFinished = !loop;
+    nextAction.timeScale = 1.0;
+    nextAction.reset();
+    if (startTime > 0) nextAction.time = Math.min(startTime, Math.max(0, clip.duration - 0.02));
+    nextAction.setEffectiveWeight(1.0);
+    nextAction.play();
+
+    if (prevAction && prevAction !== nextAction) {
+      prevAction.crossFadeTo(nextAction, Math.max(0.08, fadeIn), false);
+    }
+
+    this.activeAction = nextAction;
+    this.activeClipId = clip.name;
+    this.mocapMode = 'free';
+    this.mocapTimeScale = timeScale;
+    this.mocapTargetBlend = 1.0;
+    this.mocapFadeSpeed = 1 / Math.max(0.08, fadeIn);
+    this.mocapDone = false;
+
+    // Immediately evaluate first frame so snapshot is populated right away
+    this.mixer.update(1e-4);
+    this._captureMocapSnapshot();
+  }
+
+  /**
+   * Scrubs a MoCap combat clip cleanly to normalized progress [0..1] (synced to slow-mo & pause!).
+   */
+  setScrubbedMocapClip(clip, normalizedTime, blendWeight = 1.0) {
+    if (!clip || blendWeight <= 0.001) {
+      if (this.mocapMode === 'scrub') {
+        this.mocapBlend = 0;
+        this.mocapTargetBlend = 0;
+        this.mocapMode = 'none';
+        this._hasMocapSnapshot = false;
+      }
+      return;
+    }
+    if (this.activeClipId !== clip.name || this.mocapMode !== 'scrub') {
+      this.mixer.stopAllAction();
+      const action = this.mixer.clipAction(clip);
+      action.enabled = true;
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+      action.setEffectiveWeight(1.0);
+      action.play();
+      this.activeAction = action;
+      this.activeClipId = clip.name;
+      this.mocapMode = 'scrub';
+      this.mocapDone = false;
+    }
+    const targetSec = THREE.MathUtils.clamp(normalizedTime, 0, 0.998) * clip.duration;
+    this.activeAction.paused = false;
+    this.activeAction.time = targetSec;
+    // Non-zero tiny epsilon forces Three.js AnimationMixer to actually evaluate & write bone tracks!
+    this.mixer.update(1e-5);
+    this._captureMocapSnapshot();
+    this.mocapBlend = THREE.MathUtils.clamp(blendWeight, 0, 1);
+    this.mocapTargetBlend = this.mocapBlend;
+  }
+
+  stopMocapClip(fadeOut = 0.25) {
+    if (this.mocapMode === 'scrub') {
+      this.mixer.stopAllAction();
+      this.activeAction = null;
+      this.activeClipId = null;
+      this.mocapMode = 'none';
+      this.mocapBlend = 0;
+      this.mocapTargetBlend = 0;
+      this._hasMocapSnapshot = false;
+      return;
+    }
+    this.mocapTargetBlend = 0;
+    this.mocapFadeSpeed = 1 / Math.max(0.05, fadeOut);
+  }
+
+  updateMocap(dt) {
+    if (this.mocapMode === 'scrub') return;
+    if (this.mocapBlend < this.mocapTargetBlend) {
+      this.mocapBlend = Math.min(this.mocapTargetBlend, this.mocapBlend + dt * this.mocapFadeSpeed);
+    } else if (this.mocapBlend > this.mocapTargetBlend) {
+      this.mocapBlend = Math.max(this.mocapTargetBlend, this.mocapBlend - dt * this.mocapFadeSpeed);
+    }
+
+    if (this.mocapBlend > 0.001 && this.activeAction) {
+      this.mixer.update(Math.max(1e-5, dt * this.mocapTimeScale));
+      this._captureMocapSnapshot();
+    } else if (this.mocapTargetBlend === 0 && this.activeAction) {
+      this.mixer.stopAllAction();
+      this.activeAction = null;
+      this.activeClipId = null;
+      this.mocapMode = 'none';
+      this.mocapDone = false;
+      this._hasMocapSnapshot = false;
+      if (this.bones['Bip01 Pelvis']) {
+        this.bones['Bip01 Pelvis'].position.copy(this._restPelvisPos);
+      }
+    }
+  }
+
+  getWorldHandPosition(side, out = new THREE.Vector3()) {
+    const hand = this.bones[`Bip01 ${side} Hand`];
+    if (hand) return hand.getWorldPosition(out);
+    return this.wrapper.getWorldPosition(out);
+  }
 }
+
+SkinnedAvatarInstance.CORE_BONE_NAMES = [
+  'Bip01 Pelvis', 'Bip01 Spine', 'Bip01 Spine1', 'Bip01 Spine2', 'Bip01 Neck', 'Bip01 Head',
+  'Bip01 L Clavicle', 'Bip01 L UpperArm', 'Bip01 L Forearm', 'Bip01 L Hand',
+  'Bip01 R Clavicle', 'Bip01 R UpperArm', 'Bip01 R Forearm', 'Bip01 R Hand',
+  'Bip01 L Thigh', 'Bip01 L Calf', 'Bip01 L Foot', 'Bip01 L Toe0',
+  'Bip01 R Thigh', 'Bip01 R Calf', 'Bip01 R Foot', 'Bip01 R Toe0'
+];
 
 export async function createSkinnedAvatar(avatarId, gloveColorHex, shortsColorHex = '#8c1d1d', armsOpacity = 1.0) {
   const asset = await loadAvatarAsset(avatarId);

@@ -1,0 +1,406 @@
+{
+  "clips": [
+    {
+      "id": "jab",
+      "file": "art/animations/jab.glb",
+      "source": "Lead Jab.fbx",
+      "gender": "any",
+      "category": "strike",
+      "strike": "jab",
+      "reaction": null,
+      "duration": 1.5,
+      "fps": 30,
+      "frames": 46,
+      "sizeKb": 150.2
+    },
+    {
+      "id": "body_jab",
+      "file": "art/animations/body_jab.glb",
+      "source": "Boxing.fbx",
+      "gender": "any",
+      "category": "strike",
+      "strike": "body_jab",
+      "reaction": null,
+      "duration": 1.733,
+      "fps": 30,
+      "frames": 53,
+      "sizeKb": 152.8
+    },
+    {
+      "id": "cross",
+      "file": "art/animations/cross.glb",
+      "source": "Boxing(8).fbx",
+      "gender": "any",
+      "category": "strike",
+      "strike": "cross",
+      "reaction": null,
+      "duration": 2.133,
+      "fps": 30,
+      "frames": 65,
+      "sizeKb": 157.1
+    },
+    {
+      "id": "overhand_right",
+      "file": "art/animations/overhand_right.glb",
+      "source": "Boxing(2).fbx",
+      "gender": "any",
+      "category": "strike",
+      "strike": "overhand_right",
+      "reaction": null,
+      "duration": 2.0,
+      "fps": 30,
+      "frames": 61,
+      "sizeKb": 155.6
+    },
+    {
+      "id": "lead_hook",
+      "file": "art/animations/lead_hook.glb",
+      "source": "Hook(1).fbx",
+      "gender": "male",
+      "category": "strike",
+      "strike": "lead_hook",
+      "reaction": null,
+      "duration": 2.0,
+      "fps": 30,
+      "frames": 61,
+      "sizeKb": 155.6
+    },
+    {
+      "id": "lead_hook_w",
+      "file": "art/animations/lead_hook_w.glb",
+      "source": "Hook(2).fbx",
+      "gender": "female",
+      "category": "strike",
+      "strike": "lead_hook",
+      "reaction": null,
+      "duration": 2.267,
+      "fps": 30,
+      "frames": 69,
+      "sizeKb": 159.0
+    },
+    {
+      "id": "liver_hook",
+      "file": "art/animations/liver_hook.glb",
+      "source": "Hook.fbx",
+      "gender": "any",
+      "category": "strike",
+      "strike": "liver_hook",
+      "reaction": null,
+      "duration": 2.933,
+      "fps": 30,
+      "frames": 89,
+      "sizeKb": 165.8
+    },
+    {
+      "id": "rear_body_hook",
+      "file": "art/animations/rear_body_hook.glb",
+      "source": "Boxing(6).fbx",
+      "gender": "any",
+      "category": "strike",
+      "strike": "rear_body_hook",
+      "reaction": null,
+      "duration": 2.167,
+      "fps": 30,
+      "frames": 66,
+      "sizeKb": 157.5
+    },
+    {
+      "id": "rear_uppercut",
+      "file": "art/animations/rear_uppercut.glb",
+      "source": "Boxing(7).fbx",
+      "gender": "any",
+      "category": "strike",
+      "strike": "rear_uppercut",
+      "reaction": null,
+      "duration": 2.2,
+      "fps": 30,
+      "frames": 67,
+      "sizeKb": 157.8
+    },
+    {
+      "id": "rear_knee",
+      "file": "art/animations/rear_knee.glb",
+      "source": "Illegal Knee.fbx",
+      "gender": "any",
+      "category": "strike",
+      "strike": "rear_knee",
+      "reaction": null,
+      "duration": 2.267,
+      "fps": 30,
+      "frames": 69,
+      "sizeKb": 158.6
+    },
+    {
+      "id": "slip_left",
+      "file": "art/animations/slip_left.glb",
+      "source": "Short Left Side Step.fbx",
+      "gender": "any",
+      "category": "evade",
+      "strike": "slip_left",
+      "reaction": null,
+      "duration": 0.8,
+      "fps": 30,
+      "frames": 25,
+      "sizeKb": 142.7
+    },
+    {
+      "id": "pull_back",
+      "file": "art/animations/pull_back.glb",
+      "source": "Step Backward.fbx",
+      "gender": "any",
+      "category": "evade",
+      "strike": "pull_back",
+      "reaction": null,
+      "duration": 0.833,
+      "fps": 30,
+      "frames": 26,
+      "sizeKb": 142.7
+    },
+    {
+      "id": "hit_head",
+      "file": "art/animations/hit_head.glb",
+      "source": "Head Hit.fbx",
+      "gender": "any",
+      "category": "reaction",
+      "strike": null,
+      "reaction": "head_snap",
+      "duration": 1.433,
+      "fps": 30,
+      "frames": 44,
+      "sizeKb": 148.9
+    },
+    {
+      "id": "hit_body",
+      "file": "art/animations/hit_body.glb",
+      "source": "Hit To Body.fbx",
+      "gender": "any",
+      "category": "reaction",
+      "strike": null,
+      "reaction": "body_crunch",
+      "duration": 1.2,
+      "fps": 30,
+      "frames": 37,
+      "sizeKb": 147.0
+    },
+    {
+      "id": "block_high",
+      "file": "art/animations/block_high.glb",
+      "source": "Left Block.fbx",
+      "gender": "any",
+      "category": "reaction",
+      "strike": null,
+      "reaction": "guard_high",
+      "duration": 1.5,
+      "fps": 30,
+      "frames": 46,
+      "sizeKb": 150.2
+    },
+    {
+      "id": "block_body",
+      "file": "art/animations/block_body.glb",
+      "source": "Body Block.fbx",
+      "gender": "any",
+      "category": "reaction",
+      "strike": null,
+      "reaction": "guard_low",
+      "duration": 3.433,
+      "fps": 30,
+      "frames": 104,
+      "sizeKb": 171.2
+    },
+    {
+      "id": "entry",
+      "file": "art/animations/entry.glb",
+      "source": "Entry.fbx",
+      "gender": "any",
+      "category": "intro",
+      "strike": null,
+      "reaction": null,
+      "duration": 3.333,
+      "fps": 30,
+      "frames": 101,
+      "sizeKb": 170.1
+    },
+    {
+      "id": "warming_up",
+      "file": "art/animations/warming_up.glb",
+      "source": "Warming Up.fbx",
+      "gender": "any",
+      "category": "bored",
+      "strike": null,
+      "reaction": null,
+      "duration": 4.333,
+      "fps": 30,
+      "frames": 131,
+      "sizeKb": 180.9
+    },
+    {
+      "id": "idle_bored_m",
+      "file": "art/animations/idle_bored_m.glb",
+      "source": "Idle.fbx",
+      "gender": "male",
+      "category": "bored",
+      "strike": null,
+      "reaction": null,
+      "duration": 2.2,
+      "fps": 30,
+      "frames": 67,
+      "sizeKb": 157.8
+    },
+    {
+      "id": "idle_bored_w",
+      "file": "art/animations/idle_bored_w.glb",
+      "source": "Idle(1).fbx",
+      "gender": "female",
+      "category": "bored",
+      "strike": null,
+      "reaction": null,
+      "duration": 3.633,
+      "fps": 30,
+      "frames": 110,
+      "sizeKb": 172.0
+    },
+    {
+      "id": "taunt_m",
+      "file": "art/animations/taunt_m.glb",
+      "source": "Taunt.fbx",
+      "gender": "male",
+      "category": "taunt",
+      "strike": null,
+      "reaction": null,
+      "duration": 1.633,
+      "fps": 30,
+      "frames": 50,
+      "sizeKb": 151.0
+    },
+    {
+      "id": "taunt_w",
+      "file": "art/animations/taunt_w.glb",
+      "source": "Taunt(1).fbx",
+      "gender": "female",
+      "category": "taunt",
+      "strike": null,
+      "reaction": null,
+      "duration": 2.833,
+      "fps": 30,
+      "frames": 86,
+      "sizeKb": 165.1
+    },
+    {
+      "id": "dance_m",
+      "file": "art/animations/dance_m.glb",
+      "source": "Dancing.fbx",
+      "gender": "male",
+      "category": "dance",
+      "strike": null,
+      "reaction": null,
+      "duration": 6.0,
+      "fps": 30,
+      "frames": 181,
+      "sizeKb": 198.8
+    },
+    {
+      "id": "dance_w",
+      "file": "art/animations/dance_w.glb",
+      "source": "Booty Hip Hop Dance.fbx",
+      "gender": "female",
+      "category": "dance",
+      "strike": null,
+      "reaction": null,
+      "duration": 4.9,
+      "fps": 30,
+      "frames": 148,
+      "sizeKb": 187.3
+    }
+  ],
+  "byStrike": {
+    "jab": {
+      "any": "jab"
+    },
+    "body_jab": {
+      "any": "body_jab"
+    },
+    "cross": {
+      "any": "cross"
+    },
+    "overhand_right": {
+      "any": "overhand_right"
+    },
+    "lead_hook": {
+      "male": "lead_hook",
+      "female": "lead_hook_w"
+    },
+    "liver_hook": {
+      "any": "liver_hook"
+    },
+    "rear_body_hook": {
+      "any": "rear_body_hook"
+    },
+    "rear_uppercut": {
+      "any": "rear_uppercut"
+    },
+    "rear_knee": {
+      "any": "rear_knee"
+    },
+    "slip_left": {
+      "any": "slip_left"
+    },
+    "pull_back": {
+      "any": "pull_back"
+    }
+  },
+  "byReaction": {
+    "head_snap": {
+      "any": "hit_head"
+    },
+    "body_crunch": {
+      "any": "hit_body"
+    },
+    "guard_high": {
+      "any": "block_high"
+    },
+    "guard_low": {
+      "any": "block_body"
+    }
+  },
+  "byCategory": {
+    "strike": [
+      "jab",
+      "body_jab",
+      "cross",
+      "overhand_right",
+      "lead_hook",
+      "lead_hook_w",
+      "liver_hook",
+      "rear_body_hook",
+      "rear_uppercut",
+      "rear_knee"
+    ],
+    "evade": [
+      "slip_left",
+      "pull_back"
+    ],
+    "reaction": [
+      "hit_head",
+      "hit_body",
+      "block_high",
+      "block_body"
+    ],
+    "intro": [
+      "entry"
+    ],
+    "bored": [
+      "warming_up",
+      "idle_bored_m",
+      "idle_bored_w"
+    ],
+    "taunt": [
+      "taunt_m",
+      "taunt_w"
+    ],
+    "dance": [
+      "dance_m",
+      "dance_w"
+    ]
+  }
+}

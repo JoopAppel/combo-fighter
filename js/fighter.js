@@ -1453,6 +1453,30 @@ export class FighterRig {
     }
     return v;
   }
+
+  playMocapClip(clip, opts) {
+    if (this.skinnedAvatar) this.skinnedAvatar.playMocapClip(clip, opts);
+  }
+
+  setScrubbedMocapClip(clip, normalizedTime, blendWeight) {
+    if (this.skinnedAvatar) this.skinnedAvatar.setScrubbedMocapClip(clip, normalizedTime, blendWeight);
+  }
+
+  stopMocapClip(fadeOut = 0.25) {
+    if (this.skinnedAvatar) this.skinnedAvatar.stopMocapClip(fadeOut);
+  }
+
+  updateMocap(dt) {
+    if (this.skinnedAvatar) this.skinnedAvatar.updateMocap(dt);
+  }
+
+  isMocapActive() {
+    return !!(this.skinnedAvatar && (this.skinnedAvatar.mocapBlend > 0.01 || this.skinnedAvatar.mocapTargetBlend > 0.01));
+  }
+
+  isMocapFinished() {
+    return !!(this.skinnedAvatar && this.skinnedAvatar.mocapDone);
+  }
 }
 
 let _cachedAimTex = null;

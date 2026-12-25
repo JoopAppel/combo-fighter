@@ -10,7 +10,7 @@ export class SoundEngine {
   constructor() {
     this.ctx = null;
     this.sfxEnabled = true;
-    this.musicEnabled = true; // ON by default!
+    this.musicEnabled = false; // Silent splash screen by default!
     this.musicPlaying = false;
     this.musicTimer = null;
     this.musicStep = 0;

@@ -11,6 +11,13 @@ import { FighterRig } from './fighter.js';
 import { AVATAR_CATALOG } from './avatar.js';
 import { computeIdlePose, evaluateStepPoses, VfxManager } from './animations.js';
 import {
+  loadAnimationManifest,
+  resolveClipId,
+  loadMocapClip,
+  getCachedMocapClip,
+  preloadEssentialClips
+} from './mocap.js';
+import {
   solveGroundContact,
   detectStrikeCollision,
   resolveBodySeparation,
@@ -36,7 +43,9 @@ const FIGHTER_PRESETS = {
 // =========================================================================
 // APPLICATION STATE
 // =========================================================================
-const urlModeParam = (new URLSearchParams(window.location.search).get('mode') || '').toLowerCase();
+const urlSearchParams = new URLSearchParams(window.location.search);
+const urlModeParam = (urlSearchParams.get('mode') || '').toLowerCase();
+const boringTimeScale = urlSearchParams.get('boringTest') === '1' ? 15.0 : 1.0;
 
 const state = {
   lang: 'nl',
@@ -73,12 +82,21 @@ const state = {
   trailsEnabled: true,
   aimSpotsEnabled: true,
   defenderGhostArms: true,
+  boringModeEnabled: true,
   sfxEnabled: true,
-  activeCameraPreset: 'side'
+  activeCameraPreset: 'side',
+
+  // Arcade 360° fly-in intro & Boring Mode inactivity timers
+  introFlyIn: null,
+  inactivitySec: 0,
+  boringStage: 'none', // 'none' | 'idle' | 'taunt' | 'dance'
+  boringEventTimer: 0,
+  boringActionLeft: 0,
+  boringCycleCount: 0
 };
 
 // =========================================================================
-// INIT AUDIO & SPLASH SCREEN WAVING FLAGS
+// INIT AUDIO & SPLASH SCREEN WAVING FLAGS (Silent Splash Screen!)
 // =========================================================================
 const sound = new SoundEngine();
 const splashEl = document.getElementById('splash-screen');
@@ -91,26 +109,19 @@ const flagAnim = startWavingFlags(
 
 function updateSplashMusicUI() {
   const isMuted = !sound.musicEnabled;
+  if (!btnSplashMusic) return;
   btnSplashMusic.classList.toggle('muted', isMuted);
   const label = isMuted ? 'Geluid aanzetten / Unmute music' : 'Geluid uitzetten / Mute music';
   btnSplashMusic.title = label;
   btnSplashMusic.setAttribute('aria-label', label);
 }
 
-// Music is ON by default — start immediately if browser permits autoplay, and auto-unlock on first gesture
-sound.startTitleMusic();
+// Splash screen is strictly silent by default (no autoplay title music!)
+sound.musicEnabled = false;
+sound.stopTitleMusic();
 updateSplashMusicUI();
 
-function unlockSplashMusicOnce(e) {
-  if (splashEl.classList.contains('hidden')) return;
-  if (!sound.musicEnabled) return;
-  if (e && e.target && (e.target.closest('#btn-splash-music') || e.target.closest('.flag-btn'))) return;
-  sound.startTitleMusic();
-}
-window.addEventListener('pointerdown', unlockSplashMusicOnce);
-window.addEventListener('keydown', unlockSplashMusicOnce);
-
-btnSplashMusic.addEventListener('click', (e) => {
+btnSplashMusic?.addEventListener('click', (e) => {
   e.stopPropagation();
   sound.musicEnabled = !sound.musicEnabled;
   if (sound.musicEnabled) {
@@ -124,10 +135,10 @@ btnSplashMusic.addEventListener('click', (e) => {
 function enterDojo(lang) {
   state.lang = lang;
   sound.stopTitleMusic();
-  sound.playEnterDojoChime();
   applyLanguage();
   applyViewMode();
   splashEl.classList.add('fade-out');
+  startArcadeIntroFlyIn();
   setTimeout(() => {
     splashEl.classList.add('hidden');
     flagAnim.stop();
@@ -229,6 +240,7 @@ const CAMERA_PRESETS = {
 
 let camLerpGoal = null;
 function setCameraPreset(name) {
+  stopArcadeIntroFlyIn(false);
   const key = name === 'reset' ? 'side' : name;
   const preset = CAMERA_PRESETS[key] || CAMERA_PRESETS.side;
   state.activeCameraPreset = key;
@@ -241,12 +253,138 @@ function setCameraPreset(name) {
   });
 }
 
+function easeInOutCubic(x) {
+  const c = Math.max(0, Math.min(1, x));
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+/**
+ * Arcade / Game-Style 360° Fly-In Intro:
+ * Swoops dramatically from high in the boxing gym, orbits a full 360° around the fighters
+ * while they play Entry / Warming Up, then smoothly locks onto the Ring Side camera!
+ */
+function startArcadeIntroFlyIn() {
+  camLerpGoal = null;
+  state.introFlyIn = {
+    elapsed: 0,
+    duration: 4.6,
+    active: true
+  };
+  state.inactivitySec = 0;
+
+  const tr = t();
+  const titleEl = document.getElementById('hud-strike-name');
+  const reactEl = document.getElementById('hud-reaction-line');
+  const tgtEl = document.getElementById('hud-target-line');
+  if (titleEl) titleEl.textContent = tr.introFlyInTitle;
+  if (reactEl) reactEl.textContent = tr.introFlyInSub;
+  if (tgtEl) tgtEl.textContent = '';
+
+  // Trigger Entry / Warming Up Mixamo clips during the 360° hero showcase!
+  loadAnimationManifest().then(() => {
+    if (!state.introFlyIn?.active) return;
+    const atkClipId = resolveClipId({ category: 'intro', gender: attacker.config.gender }) || 'entry';
+    const defClipId = resolveClipId({ category: 'bored', gender: defender.config.gender }) || 'warming_up';
+    loadMocapClip(atkClipId).then((clip) => {
+      if (clip && state.introFlyIn?.active && !state.isPlaying) {
+        attacker.playMocapClip(clip, { loop: false, timeScale: 1.0, fadeIn: 0.25 });
+      }
+    });
+    loadMocapClip(defClipId).then((clip) => {
+      if (clip && state.introFlyIn?.active && !state.isPlaying) {
+        defender.playMocapClip(clip, { loop: true, timeScale: 0.95, fadeIn: 0.30, startTime: 0.4 });
+      }
+    });
+  });
+}
+
+function stopArcadeIntroFlyIn(settleToSide = true) {
+  if (!state.introFlyIn?.active) return;
+  state.introFlyIn.active = false;
+  state.introFlyIn = null;
+  if (!state.isPlaying && state.boringStage === 'none') {
+    attacker.stopMocapClip(0.32);
+    defender.stopMocapClip(0.32);
+  }
+  const combo = getCurrentCombo();
+  if (combo && !state.isPlaying) {
+    document.getElementById('hud-strike-name').textContent = combo.name[state.lang];
+    document.getElementById('hud-reaction-line').textContent = combo.notation;
+  }
+  if (settleToSide) {
+    const preset = CAMERA_PRESETS.side;
+    camLerpGoal = {
+      pos: new THREE.Vector3(...preset.pos),
+      target: new THREE.Vector3(...preset.target)
+    };
+  }
+}
+
+function updateArcadeIntroFlyIn(dt) {
+  const intro = state.introFlyIn;
+  if (!intro || !intro.active) return false;
+
+  intro.elapsed += dt;
+  const p = Math.min(1, intro.elapsed / intro.duration);
+
+  // Phase 1 (0..0.24): Dramatic arcade swoop down from high gym rafters into orbit radius
+  // Phase 2 (0.24..0.88): Full 360° hero orbit around the fighters so you inspect them all around!
+  // Phase 3 (0.88..1.00): Crisp settle onto Ring Side camera [0, 1.62, 3.55]
+  const finalPos = CAMERA_PRESETS.side.pos;
+  const finalTgt = CAMERA_PRESETS.side.target;
+
+  let cx, cy, cz, tx, ty, tz;
+  if (p < 0.24) {
+    const u = easeInOutCubic(p / 0.24);
+    const radius = THREE.MathUtils.lerp(7.6, 3.15, u);
+    const angle = THREE.MathUtils.lerp(-0.45, 0.0, u);
+    cx = Math.sin(angle) * radius;
+    cz = Math.cos(angle) * radius;
+    cy = THREE.MathUtils.lerp(4.4, 1.68, u);
+    tx = THREE.MathUtils.lerp(0.0, -0.22, u);
+    ty = THREE.MathUtils.lerp(1.45, 1.15, u);
+    tz = 0;
+  } else if (p < 0.88) {
+    const u = easeInOutCubic((p - 0.24) / 0.64);
+    const angle = u * Math.PI * 2; // Full 360° showcase circle!
+    const radius = 3.15 - Math.sin(u * Math.PI) * 0.35;
+    cx = Math.sin(angle) * radius - 0.15 * (1 - u);
+    cz = Math.cos(angle) * radius;
+    cy = 1.68 - Math.sin(u * Math.PI * 2) * 0.16;
+    tx = THREE.MathUtils.lerp(-0.22, finalTgt[0], u);
+    ty = THREE.MathUtils.lerp(1.15, finalTgt[1], u);
+    tz = 0;
+  } else {
+    const u = easeInOutCubic((p - 0.88) / 0.12);
+    cx = THREE.MathUtils.lerp(0.0, finalPos[0], u);
+    cy = THREE.MathUtils.lerp(1.68, finalPos[1], u);
+    cz = THREE.MathUtils.lerp(3.15, finalPos[2], u);
+    tx = finalTgt[0];
+    ty = finalTgt[1];
+    tz = finalTgt[2];
+  }
+
+  camera.position.set(cx, cy, cz);
+  controls.target.set(tx, ty, tz);
+  controls.update();
+
+  if (p >= 1) {
+    stopArcadeIntroFlyIn(false);
+    camera.position.set(...finalPos);
+    controls.target.set(...finalTgt);
+    controls.update();
+  }
+  return true;
+}
+
 camera.position.set(...CAMERA_PRESETS.side.pos);
 controls.target.set(...CAMERA_PRESETS.side.target);
 controls.update();
 
 controls.addEventListener('start', () => {
   camLerpGoal = null;
+  stopArcadeIntroFlyIn(false);
+  markUserActivity();
 });
 
 function applyViewMode() {
@@ -342,6 +480,24 @@ function syncGhostArmsToggleUI() {
   if (mLbl) mLbl.textContent = tr.ghostArmsOn;
 }
 
+function syncBoringModeToggleUI() {
+  const tr = t();
+  const on = state.boringModeEnabled;
+  const btn = document.getElementById('btn-boring-mode');
+  if (btn) btn.classList.toggle('active-purple', on);
+  if (btn) btn.classList.toggle('active', false);
+  const lbl = document.getElementById('lbl-boring-mode');
+  if (lbl) lbl.textContent = on ? tr.boringModeOn : tr.boringModeOff;
+  const chk = document.getElementById('chk-boring-mode');
+  if (chk) chk.checked = on;
+  const chkLbl = document.getElementById('lbl-chk-boring-mode');
+  if (chkLbl) chkLbl.textContent = tr.boringModeLabel;
+  const mChk = document.getElementById('m-chk-boring-mode');
+  if (mChk) mChk.checked = on;
+  const mLbl = document.getElementById('lbl-m-boring-mode');
+  if (mLbl) mLbl.textContent = tr.boringModeShort;
+}
+
 function applyLanguage() {
   const tr = t();
   document.documentElement.lang = state.lang;
@@ -355,6 +511,7 @@ function applyLanguage() {
   document.getElementById('btn-lang-toggle').textContent = state.lang === 'nl' ? '🇳🇱 NL' : '🇺🇸 EN';
   syncAimSpotsToggleUI();
   syncGhostArmsToggleUI();
+  syncBoringModeToggleUI();
 
   const pcLbl = document.getElementById('lbl-pc-link');
   if (pcLbl) pcLbl.textContent = tr.mobilePcLink;
@@ -442,7 +599,8 @@ function populateWeightAndHairOptions() {
   const aSel = document.getElementById('f-avatar');
   if (aSel) {
     aSel.innerHTML = '';
-    AVATAR_CATALOG.forEach((av) => {
+    // Hide legacy procedural & cargo-pants models from the visible UI dropdown (kept intact in code!)
+    AVATAR_CATALOG.filter((av) => !av.hiddenInUI).forEach((av) => {
       const opt = document.createElement('option');
       opt.value = av.id;
       opt.textContent = av[state.lang];
@@ -602,6 +760,8 @@ function resetStepTriggers() {
 }
 
 function resetFightersToStance() {
+  attacker.stopMocapClip(0.08);
+  defender.stopMocapClip(0.08);
   attacker.ragdoll.reset();
   defender.ragdoll.reset();
   positionFightersByReach();
@@ -613,6 +773,10 @@ function resetFightersToStance() {
 }
 
 function startComboPlayback() {
+  stopArcadeIntroFlyIn(true);
+  exitBoringMode(false);
+  state.inactivitySec = 0;
+  preloadComboClips(getCurrentCombo());
   state.singleStepMode = false;
   state.stepIndex = 0;
   state.stepProgress = 0;
@@ -624,7 +788,11 @@ function startComboPlayback() {
 }
 
 function playSingleStep(idx) {
+  stopArcadeIntroFlyIn(true);
+  exitBoringMode(false);
+  state.inactivitySec = 0;
   const combo = getCurrentCombo();
+  preloadComboClips(combo);
   const clamped = Math.max(0, Math.min(combo.steps.length - 1, idx));
   state.singleStepMode = true;
   state.stepIndex = clamped;
@@ -765,6 +933,157 @@ function setDefenderGhostArms(enabled) {
   syncGhostArmsToggleUI();
 }
 
+function exitBoringMode(restoreHud = true) {
+  if (state.boringStage === 'none') return;
+  state.boringStage = 'none';
+  state.boringEventTimer = 0;
+  state.boringActionLeft = 0;
+  state.boringHasDanced = false;
+  if (!state.isPlaying && !state.introFlyIn?.active) {
+    attacker.stopMocapClip(0.28);
+    defender.stopMocapClip(0.28);
+    if (restoreHud) {
+      const combo = getCurrentCombo();
+      document.getElementById('hud-strike-name').textContent = combo.name[state.lang];
+      document.getElementById('hud-reaction-line').textContent = combo.notation;
+    }
+  }
+}
+
+function setBoringModeEnabled(enabled) {
+  state.boringModeEnabled = enabled;
+  if (!enabled) {
+    exitBoringMode(true);
+    state.inactivitySec = 0;
+  }
+  syncBoringModeToggleUI();
+}
+
+function markUserActivity() {
+  state.inactivitySec = 0;
+  if (state.boringStage !== 'none') {
+    exitBoringMode(true);
+  }
+}
+
+function playBoredIdlePair() {
+  const atkId = resolveClipId({ category: 'bored', gender: attacker.config.gender, index: 0 }) || 'idle_bored_m';
+  const defId = resolveClipId({ category: 'bored', gender: defender.config.gender, index: 1 }) || 'warming_up';
+  loadMocapClip(atkId).then((clip) => {
+    if (clip && state.boringStage === 'idle' && !state.isPlaying) {
+      attacker.playMocapClip(clip, { loop: true, timeScale: 0.92, fadeIn: 0.45 });
+    }
+  });
+  loadMocapClip(defId).then((clip) => {
+    if (clip && state.boringStage === 'idle' && !state.isPlaying) {
+      defender.playMocapClip(clip, { loop: true, timeScale: 0.90, fadeIn: 0.45, startTime: 0.5 });
+    }
+  });
+  const tr = t();
+  document.getElementById('hud-reaction-line').textContent = tr.boringStatusIdle;
+}
+
+function triggerBoringTaunt() {
+  state.boringStage = 'taunt';
+  state.boringCycleCount++;
+  const actor = (state.boringCycleCount % 2 === 1) ? attacker : defender;
+  const clipId = resolveClipId({ category: 'taunt', gender: actor.config.gender }) || 'taunt_m';
+  loadMocapClip(clipId).then((clip) => {
+    if (!clip || state.boringStage !== 'taunt' || state.isPlaying) return;
+    actor.playMocapClip(clip, { loop: false, timeScale: 1.0, fadeIn: 0.25 });
+    state.boringActionLeft = Math.max(1.8, clip.duration + 0.30);
+  });
+  state.boringActionLeft = 2.6;
+  document.getElementById('hud-reaction-line').textContent = t().boringStatusTaunt;
+}
+
+function triggerBoringDance() {
+  state.boringStage = 'dance';
+  state.boringHasDanced = true;
+  state.boringCycleCount++;
+  const danceBoth = (state.boringCycleCount % 2 === 0);
+  const targets = danceBoth ? [attacker, defender] : [(state.boringCycleCount % 2 === 1 ? attacker : defender)];
+  let longest = 5.0;
+  targets.forEach((f, idx) => {
+    const clipId = resolveClipId({ category: 'dance', gender: f.config.gender }) || 'dance_m';
+    loadMocapClip(clipId).then((clip) => {
+      if (!clip || state.boringStage !== 'dance' || state.isPlaying) return;
+      f.playMocapClip(clip, { loop: false, timeScale: 1.0, fadeIn: 0.30, startTime: idx * 0.2 });
+      if (clip.duration + 0.35 > longest) {
+        longest = clip.duration + 0.35;
+        state.boringActionLeft = longest;
+      }
+    });
+  });
+  state.boringActionLeft = longest;
+  document.getElementById('hud-reaction-line').textContent = t().boringStatusDance;
+}
+
+function updateBoringMode(dt) {
+  if (!state.boringModeEnabled) return;
+  // Don't tick Boring Mode on splash screen, during active playback, during intro fly-in, or on Fighters tab
+  if (!splashEl.classList.contains('hidden') || state.isPlaying || state.introFlyIn?.active || state.activeTab !== 'dojo') {
+    return;
+  }
+
+  state.inactivitySec += dt * boringTimeScale;
+
+  // Thresholds: 60s (1 min) -> bored idle + occasional taunts; 120s (2 min) -> occasional spontaneous dances!
+  if (state.inactivitySec < 60) {
+    return;
+  }
+
+  if (state.boringStage === 'none') {
+    state.boringStage = 'idle';
+    state.boringEventTimer = 8.0 / boringTimeScale;
+    playBoredIdlePair();
+    return;
+  }
+
+  if (state.boringStage === 'taunt' || state.boringStage === 'dance') {
+    state.boringActionLeft -= dt;
+    if (state.boringActionLeft <= 0) {
+      state.boringStage = 'idle';
+      state.boringEventTimer = (8.0 + Math.random() * 5.0) / boringTimeScale;
+      playBoredIdlePair();
+    }
+    return;
+  }
+
+  // Currently in bored idle -> wait for next spontaneous taunt (1m+) or dance (2m+)
+  state.boringEventTimer -= dt;
+  if (state.boringEventTimer <= 0) {
+    if (state.inactivitySec >= 120 && (!state.boringHasDanced || Math.random() < 0.70)) {
+      triggerBoringDance();
+    } else {
+      triggerBoringTaunt();
+    }
+  }
+}
+
+function preloadComboClips(combo) {
+  if (!combo) return;
+  loadAnimationManifest().then(() => {
+    for (const st of combo.steps) {
+      const aId = resolveClipId({ strike: st.strike, gender: attacker.config.gender });
+      if (aId) loadMocapClip(aId);
+      const dId = resolveClipId({ reaction: st.reaction, gender: defender.config.gender });
+      if (dId) loadMocapClip(dId);
+    }
+  });
+}
+
+// Reset Boring Mode inactivity on any real user interaction
+for (const evtName of ['pointerdown', 'keydown', 'touchstart', 'wheel']) {
+  window.addEventListener(evtName, (e) => {
+    if (!splashEl.classList.contains('hidden')) return;
+    if (e.target && e.target.closest && (e.target.closest('#btn-boring-mode') || e.target.closest('#chk-boring-mode') || e.target.closest('#m-chk-boring-mode'))) {
+      return;
+    }
+    markUserActivity();
+  }, { passive: true });
+}
+
 document.getElementById('btn-aim-spots').addEventListener('click', () => setAimSpotsEnabled(!state.aimSpotsEnabled));
 document.getElementById('chk-aim-spots').addEventListener('change', (e) => setAimSpotsEnabled(e.target.checked));
 document.getElementById('m-chk-aim-spots')?.addEventListener('change', (e) => setAimSpotsEnabled(e.target.checked));
@@ -772,6 +1091,10 @@ document.getElementById('m-chk-aim-spots')?.addEventListener('change', (e) => se
 document.getElementById('btn-ghost-arms').addEventListener('click', () => setDefenderGhostArms(!state.defenderGhostArms));
 document.getElementById('chk-ghost-arms').addEventListener('change', (e) => setDefenderGhostArms(e.target.checked));
 document.getElementById('m-chk-ghost-arms')?.addEventListener('change', (e) => setDefenderGhostArms(e.target.checked));
+
+document.getElementById('btn-boring-mode')?.addEventListener('click', () => setBoringModeEnabled(!state.boringModeEnabled));
+document.getElementById('chk-boring-mode')?.addEventListener('change', (e) => setBoringModeEnabled(e.target.checked));
+document.getElementById('m-chk-boring-mode')?.addEventListener('change', (e) => setBoringModeEnabled(e.target.checked));
 
 // Mobile / PC view mode links (work both as URLs ?mode=pc / ?mode=mobile and instant SPA toggles!)
 document.getElementById('link-pc-version')?.addEventListener('click', (e) => {
@@ -1096,6 +1419,55 @@ const _currWeaponPos = new THREE.Vector3();
 const _strikeVelDir = new THREE.Vector3(1, 0, 0);
 let _hasPrevWeaponPos = false;
 
+/**
+ * Applies scrubbed Blender-retargeted Mixamo MoCap clip onto Orthodox attacker (and defender reactions)
+ * when a clip exists in art/animations/manifest.json, seamlessly blending from/to procedural guard
+ * and automatically falling back to procedural animation for kicks or Southpaw stance!
+ */
+function applyCombatMocapIfAvailable(step, u) {
+  // Attacker MoCap strike clip (Orthodox only; Southpaw & kicks without FBX fall back to procedural!)
+  const atkClipId = attacker.config.stance === 'orthodox'
+    ? resolveClipId({ strike: step.strike, gender: attacker.config.gender })
+    : null;
+  const atkClip = atkClipId ? getCachedMocapClip(atkClipId) : null;
+  if (atkClipId && !atkClip) loadMocapClip(atkClipId);
+
+  if (atkClip) {
+    // Smooth blend envelope: fade in [0..0.14], hold MoCap through peak, fade cleanly back to guard!
+    let blend = 1.0;
+    if (u < 0.14) blend = u / 0.14;
+    else if (u > 0.82) blend = Math.max(0, (1 - u) / 0.18);
+
+    // If guard hit occurred, immediately fade mocap out so guard snap-back is instant!
+    if (state.collisionU !== null && state.collisionZone === 'guard' && u > state.collisionU) {
+      blend *= Math.max(0, 1 - (u - state.collisionU) / 0.16);
+    }
+    attacker.setScrubbedMocapClip(atkClip, u, blend * 0.92);
+  } else {
+    attacker.stopMocapClip(0.10);
+  }
+
+  // Defender MoCap hit/block reaction clip on Orthodox defender when real contact occurs
+  const defClipId = (defender.config.stance === 'orthodox' && state.collisionU !== null && step.impact !== 'evade')
+    ? resolveClipId({ reaction: step.reaction, gender: defender.config.gender })
+    : null;
+  const defClip = defClipId ? getCachedMocapClip(defClipId) : null;
+  if (defClipId && !defClip) loadMocapClip(defClipId);
+
+  if (defClip && state.collisionU !== null && u >= state.collisionU) {
+    const reactDur = 0.34;
+    const tR = Math.min(1, (u - state.collisionU) / reactDur);
+    let blend = 1.0;
+    if (tR < 0.15) blend = tR / 0.15;
+    else if (tR > 0.72) blend = Math.max(0, (1 - tR) / 0.28);
+    // Lighter blend for setup/distraction strikes
+    const isSetup = (step.impact === 'block') || (step.strike === 'jab' || step.strike === 'body_jab');
+    defender.setScrubbedMocapClip(defClip, tR * 0.72, blend * (isSetup ? 0.55 : 0.85));
+  } else {
+    defender.stopMocapClip(0.10);
+  }
+}
+
 function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - lastTime) / 1000);
@@ -1110,11 +1482,16 @@ function animate(now) {
   dojo.bagGroup.rotation.z = Math.sin(timeSec * 1.1) * 0.03;
   dojo.bag2.rotation.z = Math.cos(timeSec * 0.9) * 0.025;
 
-  if (camLerpGoal) {
+  // Arcade 360° camera fly-in intro takes priority over preset lerp
+  const inFlyIn = updateArcadeIntroFlyIn(dt);
+  if (!inFlyIn && camLerpGoal) {
     camera.position.lerp(camLerpGoal.pos, Math.min(1, dt * 6));
     controls.target.lerp(camLerpGoal.target, Math.min(1, dt * 6));
     if (camera.position.distanceTo(camLerpGoal.pos) < 0.015) camLerpGoal = null;
   }
+
+  // Tick Boring Mode inactivity timer (1 min -> bored idle/taunts, 2 min -> spontaneous dances!)
+  updateBoringMode(dt);
 
   const combo = getCurrentCombo();
   const { weightRatio } = getPhysicsMetrics();
@@ -1126,6 +1503,8 @@ function animate(now) {
     if (state.loopPauseTimer > 0) {
       state.loopPauseTimer -= dt;
       _hasPrevWeaponPos = false;
+      attacker.stopMocapClip(0.14);
+      defender.stopMocapClip(0.14);
       attacker.applyPose(computeIdlePose(timeSec, 0));
       defender.applyPose(computeIdlePose(timeSec, 1.8));
       attacker.applyActiveRagdollOffsets();
@@ -1152,6 +1531,8 @@ function animate(now) {
       // User-controlled real-time pause between consecutive strikes (independent of slow-mo speed!)
       state.interStrikeTimer = Math.max(0, state.interStrikeTimer - dt);
       _hasPrevWeaponPos = false;
+      attacker.stopMocapClip(0.12);
+      defender.stopMocapClip(0.12);
       attacker.applyPose(computeIdlePose(timeSec, 0));
       defender.applyPose(computeIdlePose(timeSec, 1.8));
       attacker.applyActiveRagdollOffsets();
@@ -1210,6 +1591,9 @@ function animate(now) {
 
       // 5. Swept-Sphere Physical IK Aiming + True Physical Contact Stop (or Ghost Pass-Through!)
       applyPhysicalStrikeAndDepenetration(step, meta, ikWeight);
+
+      // 5b. Hybrid Mixamo MoCap clip overlay when available (auto-falls back to procedural for kicks/southpaw!)
+      applyCombatMocapIfAvailable(step, u);
 
       // Track live 3D weapon velocity direction so Verlet Active Ragdoll impulses match exact strike angle!
       _currWeaponPos.copy(attacker.getWorldMarker(step.limb));
@@ -1289,6 +1673,8 @@ function animate(now) {
       if (state.stepProgress >= 1 || doneAfterRetract) {
         vfx.clearTrail();
         _hasPrevWeaponPos = false;
+        attacker.stopMocapClip(0.12);
+        defender.stopMocapClip(0.12);
         if (state.singleStepMode) {
           setPlaying(false);
           state.stepProgress = 0;
@@ -1338,6 +1724,7 @@ function animate(now) {
       solveGroundContact(attacker, meta.allowAirborne && u > 0.30 && u < 0.68, 0);
       solveGroundContact(defender, false, 0);
       applyPhysicalStrikeAndDepenetration(step, meta, ikWeight);
+      applyCombatMocapIfAvailable(step, u);
       if (state.aimSpotsEnabled && step.impact !== 'evade') {
         defender.setActiveAimSpot(step.target, timeSec, 0);
       } else {
@@ -1353,7 +1740,7 @@ function animate(now) {
       solveGroundContact(defender, false, dt);
       resolveGloveDepenetration(attacker, defender, 'straight', 'straight', colOpts);
 
-      if (state.aimSpotsEnabled && state.activeTab === 'dojo') {
+      if (state.aimSpotsEnabled && state.activeTab === 'dojo' && state.boringStage === 'none' && !state.introFlyIn?.active) {
         const previewIdx = state.hoveredStepIndex >= 0 ? state.hoveredStepIndex : 0;
         const previewStep = combo.steps[previewIdx];
         if (previewStep && previewStep.impact !== 'evade') {
@@ -1367,20 +1754,21 @@ function animate(now) {
     }
   }
 
-  // Step Verlet Active Ragdoll springs & dynamic Verlet ponytail chains for both fighters!
-  // (Frozen when explicitly paused mid-strike so user can inspect exact frames cleanly.)
+  // Step Verlet Active Ragdoll springs & real-time AnimationMixer (Intro / Boring Mode)!
   const isPausedMidStrike = !state.isPlaying && state.stepProgress > 0 && state.stepProgress < 1;
   if (!isPausedMidStrike) {
     attacker.updateVerlet(verletDt);
     defender.updateVerlet(verletDt);
+    attacker.updateMocap(dt);
+    defender.updateMocap(dt);
   }
 
-  // Retarget realistic Rocketbox SkinnedMesh bones from our solved IK/physics/Verlet skeleton!
+  // Retarget realistic Rocketbox SkinnedMesh bones from our solved IK/physics/Verlet/MoCap skeleton!
   attacker.syncSkinnedAvatar();
   defender.syncSkinnedAvatar();
 
   const shakeVec = vfx.update(dt, camera);
-  controls.update();
+  if (!inFlyIn) controls.update();
 
   if (shakeVec) {
     camera.position.add(shakeVec);
@@ -1393,7 +1781,9 @@ function animate(now) {
 
 // Initial bootstrap
 setDefenderGhostArms(state.defenderGhostArms);
+setBoringModeEnabled(state.boringModeEnabled);
 applyLanguage();
 syncQuickStanceUI();
 applyViewMode();
+preloadEssentialClips().then(() => preloadComboClips(getCurrentCombo()));
 requestAnimationFrame(animate);
