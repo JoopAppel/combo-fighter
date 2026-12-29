@@ -735,12 +735,13 @@ export function detectStrikeCollision(attacker, defender, step, opts = {}) {
   }
 
   const targetPos = defender.getWorldMarker(step.target);
+  const minDist = Math.min(...samplePoints.map((p) => p.distanceTo(targetPos)));
   return {
     hit: false,
     zone: null,
     contactPoint: null,
     penetration: 0,
-    minDistance: wPos.distanceTo(targetPos)
+    minDistance: minDist
   };
 }
 

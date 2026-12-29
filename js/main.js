@@ -187,16 +187,18 @@ const _urlParams = new URLSearchParams(window.location.search);
 function resolveInitialAvatar(paramName, fallbackId, fallbackGender) {
   const req = (_urlParams.get(paramName) || '').trim();
   const found = req ? AVATAR_CATALOG.find((a) => a.id === req) : null;
-  return found ? { avatarId: found.id, gender: found.defaultGender } : { avatarId: fallbackId, gender: fallbackGender };
+  return found
+    ? { avatarId: found.id, gender: found.defaultGender, heightCm: found.defaultHeightCm || STANDARD_HEIGHT_CM }
+    : { avatarId: fallbackId, gender: fallbackGender, heightCm: STANDARD_HEIGHT_CM };
 }
 const _initAtkAv = resolveInitialAvatar('attacker', 'muaythai_m', 'male');
 const _initDefAv = resolveInitialAvatar('defender', 'boxer_m', 'male');
 
 const attacker = new FighterRig({
-  name: _initAtkAv.gender === 'female' ? 'Jorina' : 'Rico',
+  name: _initAtkAv.avatarId === 'jon' ? 'Jon' : (_initAtkAv.gender === 'female' ? 'Jorina' : 'Rico'),
   avatarId: _initAtkAv.avatarId,
   gender: _initAtkAv.gender,
-  heightCm: STANDARD_HEIGHT_CM,
+  heightCm: _initAtkAv.heightCm,
   weightClass: _initAtkAv.gender === 'female' ? 'featherweight' : 'middleweight',
   stance: 'orthodox',
   hairStyle: _initAtkAv.gender === 'female' ? 'ponytail' : 'short',
@@ -207,10 +209,10 @@ const attacker = new FighterRig({
 });
 
 const defender = new FighterRig({
-  name: 'Sparring Partner',
+  name: _initDefAv.avatarId === 'jon' ? 'Jon' : 'Sparring Partner',
   avatarId: _initDefAv.avatarId,
   gender: _initDefAv.gender,
-  heightCm: STANDARD_HEIGHT_CM,
+  heightCm: _initDefAv.heightCm,
   weightClass: _initDefAv.gender === 'female' ? 'featherweight' : 'welterweight',
   stance: 'orthodox',
   hairStyle: _initDefAv.gender === 'female' ? 'ponytail' : 'buzz',
@@ -1320,6 +1322,7 @@ document.getElementById('f-avatar').addEventListener('change', (e) => {
   const partial = { avatarId: id };
   if (meta && id !== 'procedural') {
     partial.gender = meta.defaultGender;
+    partial.heightCm = meta.defaultHeightCm || STANDARD_HEIGHT_CM;
   }
   updateEditedFighter(partial);
 });

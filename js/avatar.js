@@ -15,6 +15,17 @@ import { getLeatherTextures, getWrapTexture } from './textures.js';
 
 export const AVATAR_CATALOG = [
   {
+    id: 'jon',
+    nl: 'Realistisch: Jon (187 cm)',
+    en: 'Realistic: Jon (187 cm)',
+    defaultGender: 'male',
+    nativeHeightCm: 180,
+    defaultHeightCm: 187,
+    hasHairOpacity: false,
+    noGloves: true,
+    counterpart: 'kickboxer_w'
+  },
+  {
     id: 'muaythai_m',
     nl: 'Realistisch: Muay Thai Vechter (Man)',
     en: 'Realistic: Muay Thai Fighter (Male)',
@@ -441,8 +452,10 @@ export class SkinnedAvatarInstance {
     if (this.bones['Bip01 Pelvis']) {
       this._restPelvisPos.copy(this.bones['Bip01 Pelvis'].position);
     }
-    this.curlFingersForGloves();
-    this.mountBoxingGloves(gloveColorHex, asset.glovesAsset);
+    if (!this.meta.noGloves) {
+      this.curlFingersForGloves();
+      this.mountBoxingGloves(gloveColorHex, asset.glovesAsset);
+    }
     if (this.meta.isMuayThai) {
       this.mountMuayThaiGear(shortsColorHex);
     }
